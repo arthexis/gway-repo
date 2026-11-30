@@ -7,12 +7,26 @@ Transport authorization and release registration belong to GWay Remote.
 import json
 import re
 import sys
+from importlib import import_module
 
-from . import mcp_actions, mcp_local, mcp_read, mcp_workflows
-from .context import context_state
-from .github import issue_state, pull_request_state
-from .links import issue_pull_requests_state
-from .live import check_state, review_state, workflow_state
+
+def _lazy_handler(module_name, function_name):
+    """Resolve only the selected, code-owned handler at invocation time."""
+
+    def invoke(*args, **kwargs):
+        function = getattr(import_module(module_name, __package__), function_name)
+        return function(*args, **kwargs)
+
+    return invoke
+
+
+context_state = _lazy_handler(".context", "context_state")
+issue_state = _lazy_handler(".github", "issue_state")
+pull_request_state = _lazy_handler(".github", "pull_request_state")
+issue_pull_requests_state = _lazy_handler(".links", "issue_pull_requests_state")
+check_state = _lazy_handler(".live", "check_state")
+review_state = _lazy_handler(".live", "review_state")
+workflow_state = _lazy_handler(".live", "workflow_state")
 
 PROTOCOL = "2025-03-26"
 MAX_LINE = 256 * 1024
@@ -224,21 +238,23 @@ for _name, _fields in _LOCAL_FIELDS.items():
 
 
 _GITHUB_HANDLERS = {
-    "github_workflow_runs": mcp_workflows.runs,
-    "github_workflow_status": mcp_workflows.status,
-    "github_workflow_errors": mcp_workflows.errors,
-    "github_branch_effective_rules": mcp_read.branch_effective_rules,
-    "github_commit_checks": mcp_read.commit_checks,
-    "github_workflow_list": mcp_actions.workflow_list,
-    "github_workflow_health": mcp_actions.workflow_health,
-    "github_workflow_dispatch": mcp_actions.workflow_dispatch,
-    "github_workflow_cancel": mcp_actions.workflow_cancel,
+    "github_workflow_runs": _lazy_handler(".mcp_workflows", "runs"),
+    "github_workflow_status": _lazy_handler(".mcp_workflows", "status"),
+    "github_workflow_errors": _lazy_handler(".mcp_workflows", "errors"),
+    "github_branch_effective_rules": _lazy_handler(
+        ".mcp_read", "branch_effective_rules"
+    ),
+    "github_commit_checks": _lazy_handler(".mcp_read", "commit_checks"),
+    "github_workflow_list": _lazy_handler(".mcp_actions", "workflow_list"),
+    "github_workflow_health": _lazy_handler(".mcp_actions", "workflow_health"),
+    "github_workflow_dispatch": _lazy_handler(".mcp_actions", "workflow_dispatch"),
+    "github_workflow_cancel": _lazy_handler(".mcp_actions", "workflow_cancel"),
 }
 
 
 def _invoke(name, args):
     if name in _LOCAL_FIELDS:
-        return mcp_local.invoke(name, args)
+        return _lazy_handler(".mcp_local", "invoke")(name, args)
     if name in _GITHUB_HANDLERS:
         return _GITHUB_HANDLERS[name](args)
     if (

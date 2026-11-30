@@ -12,9 +12,11 @@ from importlib import import_module
 
 def _lazy_handler(module_name, function_name):
     """Resolve only the selected, code-owned handler at invocation time."""
+
     def invoke(*args, **kwargs):
         function = getattr(import_module(module_name, __package__), function_name)
         return function(*args, **kwargs)
+
     return invoke
 
 
@@ -239,7 +241,9 @@ _GITHUB_HANDLERS = {
     "github_workflow_runs": _lazy_handler(".mcp_workflows", "runs"),
     "github_workflow_status": _lazy_handler(".mcp_workflows", "status"),
     "github_workflow_errors": _lazy_handler(".mcp_workflows", "errors"),
-    "github_branch_effective_rules": _lazy_handler(".mcp_read", "branch_effective_rules"),
+    "github_branch_effective_rules": _lazy_handler(
+        ".mcp_read", "branch_effective_rules"
+    ),
     "github_commit_checks": _lazy_handler(".mcp_read", "commit_checks"),
     "github_workflow_list": _lazy_handler(".mcp_actions", "workflow_list"),
     "github_workflow_health": _lazy_handler(".mcp_actions", "workflow_health"),

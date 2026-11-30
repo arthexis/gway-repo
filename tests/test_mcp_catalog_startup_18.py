@@ -26,7 +26,8 @@ print(json.dumps(tools))
 
 
 def test_lazy_handler_resolves_only_when_called():
-    from unittest.mock import patch, Mock
+    from unittest.mock import Mock, patch
+
     from gway_repo.mcp_stdio import _lazy_handler
     module = Mock()
     module.fn.return_value = "called"

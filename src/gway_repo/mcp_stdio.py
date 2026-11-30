@@ -7,7 +7,6 @@ Transport authorization and release registration belong to GWay Remote.
 import json
 import re
 import sys
-
 from importlib import import_module
 
 

@@ -1,4 +1,5 @@
 """Static catalog must not import GitHub/network or repository analysis."""
+
 import json
 import subprocess
 import sys
@@ -20,8 +21,13 @@ for name in ('gway_repo.mcp_local','gway_repo.mcp_actions','gway_repo.mcp_workfl
     assert name not in sys.modules, name
 print(json.dumps(tools))
 """
-    result = subprocess.run([sys.executable, "-c", script], capture_output=True,
-                            text=True, check=True, timeout=15)
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=15,
+    )
     assert len(json.loads(result.stdout)) == 22
 
 
@@ -29,6 +35,7 @@ def test_lazy_handler_resolves_only_when_called():
     from unittest.mock import Mock, patch
 
     from gway_repo.mcp_stdio import _lazy_handler
+
     module = Mock()
     module.fn.return_value = "called"
     with patch("gway_repo.mcp_stdio.import_module", return_value=module) as loader:

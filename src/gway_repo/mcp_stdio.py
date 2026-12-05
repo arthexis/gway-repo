@@ -58,8 +58,11 @@ TOOLS = [
     _tool("checks", "Read a pull request's CI checks."),
     _tool("workflows", "Read a pull request's workflow runs."),
     _tool("prs", "Find pull requests linked to an issue."),
-    _tool("context", "Read GitHub PR context. Set include_workflow_jobs=false for run summaries only.",
-          extra={"include_workflow_jobs": {"type": "boolean", "default": True}}),
+    _tool(
+        "context",
+        "Read GitHub PR context. Set include_workflow_jobs=false for run summaries only.",
+        extra={"include_workflow_jobs": {"type": "boolean", "default": True}},
+    ),
 ]
 
 
@@ -264,7 +267,10 @@ def _invoke(name, args):
     if (
         type(args) is not dict
         or not required <= set(args) <= allowed
-        or ("include_workflow_jobs" in args and type(args["include_workflow_jobs"]) is not bool)
+        or (
+            "include_workflow_jobs" in args
+            and type(args["include_workflow_jobs"]) is not bool
+        )
         or type(args["number"]) is not int
         or args["number"] < 1
         or type(args["repository"]) is not str
@@ -287,8 +293,13 @@ def _invoke(name, args):
         return issue_pull_requests_state(number, repository=repository)
     if name == "context":
         options = {} if args.get("include_workflow_jobs", True) else {"job_limit": 0}
-        return context_state(pr=number, repository=repository, include_impact=False,
-                             parallel_live=True, **options)
+        return context_state(
+            pr=number,
+            repository=repository,
+            include_impact=False,
+            parallel_live=True,
+            **options,
+        )
     raise ValueError("tool_not_found")
 
 

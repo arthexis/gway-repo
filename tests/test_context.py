@@ -115,14 +115,22 @@ def test_pr_context_reuses_head_sha(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result["summary"]["attention"] is False
 
 
-def test_pr_context_runs_independent_sections_with_same_head_and_skips_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pr_context_runs_independent_sections_with_same_head_and_skips_jobs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from threading import Barrier, Lock
 
     repo = "arthexis/demo"
-    monkeypatch.setattr(context_module, "pull_request_state", lambda number, **kw: {
-        "kind": "pull_request", "number": number, "state": "open",
-        "head": {"sha": "exact-head"},
-    })
+    monkeypatch.setattr(
+        context_module,
+        "pull_request_state",
+        lambda number, **kw: {
+            "kind": "pull_request",
+            "number": number,
+            "state": "open",
+            "head": {"sha": "exact-head"},
+        },
+    )
     concurrent = Barrier(2, timeout=2)
     peak = active = 0
     lock = Lock()
@@ -139,7 +147,11 @@ def test_pr_context_runs_independent_sections_with_same_head_and_skips_jobs(monk
                 assert opts["sha"] == "exact-head"
             if label == "workflows":
                 assert opts["job_limit"] == 0
-                return {"runs": [{"name": "CI", "status": "completed", "conclusion": "success"}]}
+                return {
+                    "runs": [
+                        {"name": "CI", "status": "completed", "conclusion": "success"}
+                    ]
+                }
             return {}
 
         finally:
@@ -147,14 +159,26 @@ def test_pr_context_runs_independent_sections_with_same_head_and_skips_jobs(monk
                 active -= 1
 
     for name in ("workflows", "reviews", "checks"):
-        key = {"workflows": "workflow_state", "reviews": "review_state", "checks": "check_state"}[name]
-        monkeypatch.setattr(context_module, key, lambda _, label=name, **opts: record(label, opts))
-    result = context_module.context_state(pr=9, repository=repo, include_impact=False,
-                                          parallel_live=True, job_limit=0)
+        key = {
+            "workflows": "workflow_state",
+            "reviews": "review_state",
+            "checks": "check_state",
+        }[name]
+        monkeypatch.setattr(
+            context_module, key, lambda _, label=name, **opts: record(label, opts)
+        )
+    result = context_module.context_state(
+        pr=9, repository=repo, include_impact=False, parallel_live=True, job_limit=0
+    )
     assert peak == 2
     assert result["head_sha"] == "exact-head"
     assert result["workflows"]["jobs_included"] is False
-    assert result["included_sections"] == ["pull_request", "reviews", "checks", "workflows"]
+    assert result["included_sections"] == [
+        "pull_request",
+        "reviews",
+        "checks",
+        "workflows",
+    ]
 
 
 def test_pr_context_can_disable_live_sections(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -235,25 +235,54 @@ def context_state(
 
     reads = {}
     if include_workflows:
-        reads["workflows"] = partial(workflow_state, number, repository=repo, path=path,
-                                     sha=head_sha, run_limit=run_limit, job_limit=job_limit)
+        reads["workflows"] = partial(
+            workflow_state,
+            number,
+            repository=repo,
+            path=path,
+            sha=head_sha,
+            run_limit=run_limit,
+            job_limit=job_limit,
+        )
     if include_reviews:
-        reads["reviews"] = partial(review_state, number, repository=repo, path=path,
-                                   review_limit=review_limit, thread_limit=thread_limit,
-                                   body_limit=review_body_limit)
+        reads["reviews"] = partial(
+            review_state,
+            number,
+            repository=repo,
+            path=path,
+            review_limit=review_limit,
+            thread_limit=thread_limit,
+            body_limit=review_body_limit,
+        )
     if include_checks:
-        reads["checks"] = partial(check_state, number, repository=repo, path=path,
-                                  sha=head_sha, check_limit=check_limit, summary_limit=summary_limit)
+        reads["checks"] = partial(
+            check_state,
+            number,
+            repository=repo,
+            path=path,
+            sha=head_sha,
+            check_limit=check_limit,
+            summary_limit=summary_limit,
+        )
     if parallel_live and len(reads) > 1:
         # Start the expensive workflow section first. Never run more than two
         # independent providers of evidence at once, and keep the original head.
         with ThreadPoolExecutor(max_workers=2) as pool:
             pending = {name: pool.submit(read) for name, read in reads.items()}
-            evidence = {name: pending[name].result() for name in ("reviews", "checks", "workflows")
-                        if name in pending}
+            evidence = {
+                name: pending[name].result()
+                for name in ("reviews", "checks", "workflows")
+                if name in pending
+            }
     else:
-        evidence = {name: reads[name]() for name in ("reviews", "checks", "workflows") if name in reads}
-    reviews, checks, workflows = (evidence.get(name) for name in ("reviews", "checks", "workflows"))
+        evidence = {
+            name: reads[name]()
+            for name in ("reviews", "checks", "workflows")
+            if name in reads
+        }
+    reviews, checks, workflows = (
+        evidence.get(name) for name in ("reviews", "checks", "workflows")
+    )
     if workflows is not None and job_limit == 0:
         workflows = {**workflows, "jobs_included": False}
     impact = (

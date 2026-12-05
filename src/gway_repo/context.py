@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+
 from .github import issue_state, pull_request_state, resolve_repository
 from .impact import impact_for_pull_state, impact_state
 from .live import check_state, review_state, workflow_state
@@ -155,6 +158,7 @@ def context_state(
     impact_error_limit: int = 20,
     impact_visit_limit: int = 2_000,
     refresh: bool = False,
+    parallel_live: bool = False,
 ) -> dict[str, object]:
     """Return one bounded context envelope for a PR or issue."""
     if (pr is None) == (issue is None):
@@ -229,42 +233,29 @@ def context_state(
     )
     head_sha = _head_sha(pull)
 
-    reviews = (
-        review_state(
-            number,
-            repository=repo,
-            path=path,
-            review_limit=review_limit,
-            thread_limit=thread_limit,
-            body_limit=review_body_limit,
-        )
-        if include_reviews
-        else None
-    )
-    checks = (
-        check_state(
-            number,
-            repository=repo,
-            path=path,
-            sha=head_sha,
-            check_limit=check_limit,
-            summary_limit=summary_limit,
-        )
-        if include_checks
-        else None
-    )
-    workflows = (
-        workflow_state(
-            number,
-            repository=repo,
-            path=path,
-            sha=head_sha,
-            run_limit=run_limit,
-            job_limit=job_limit,
-        )
-        if include_workflows
-        else None
-    )
+    reads = {}
+    if include_workflows:
+        reads["workflows"] = partial(workflow_state, number, repository=repo, path=path,
+                                     sha=head_sha, run_limit=run_limit, job_limit=job_limit)
+    if include_reviews:
+        reads["reviews"] = partial(review_state, number, repository=repo, path=path,
+                                   review_limit=review_limit, thread_limit=thread_limit,
+                                   body_limit=review_body_limit)
+    if include_checks:
+        reads["checks"] = partial(check_state, number, repository=repo, path=path,
+                                  sha=head_sha, check_limit=check_limit, summary_limit=summary_limit)
+    if parallel_live and len(reads) > 1:
+        # Start the expensive workflow section first. Never run more than two
+        # independent providers of evidence at once, and keep the original head.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending = {name: pool.submit(read) for name, read in reads.items()}
+            evidence = {name: pending[name].result() for name in ("reviews", "checks", "workflows")
+                        if name in pending}
+    else:
+        evidence = {name: reads[name]() for name in ("reviews", "checks", "workflows") if name in reads}
+    reviews, checks, workflows = (evidence.get(name) for name in ("reviews", "checks", "workflows"))
+    if workflows is not None and job_limit == 0:
+        workflows = {**workflows, "jobs_included": False}
     impact = (
         impact_for_pull_state(
             pull,

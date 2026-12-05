@@ -33,7 +33,7 @@ MAX_LINE = 256 * 1024
 _REPO = re.compile(r"^arthexis/[A-Za-z0-9_.-]{1,100}$")
 
 
-def _tool(name, description):
+def _tool(name, description, *, extra=None):
     return {
         "name": name,
         "description": description,
@@ -42,6 +42,7 @@ def _tool(name, description):
             "properties": {
                 "repository": {"type": "string"},
                 "number": {"type": "integer", "minimum": 1},
+                **(extra or {}),
             },
             "required": ["repository", "number"],
             "additionalProperties": False,
@@ -57,7 +58,8 @@ TOOLS = [
     _tool("checks", "Read a pull request's CI checks."),
     _tool("workflows", "Read a pull request's workflow runs."),
     _tool("prs", "Find pull requests linked to an issue."),
-    _tool("context", "Read GitHub context without local filesystem access."),
+    _tool("context", "Read GitHub PR context. Set include_workflow_jobs=false for run summaries only.",
+          extra={"include_workflow_jobs": {"type": "boolean", "default": True}}),
 ]
 
 
@@ -257,9 +259,12 @@ def _invoke(name, args):
         return _lazy_handler(".mcp_local", "invoke")(name, args)
     if name in _GITHUB_HANDLERS:
         return _GITHUB_HANDLERS[name](args)
+    required = {"repository", "number"}
+    allowed = required | {"include_workflow_jobs"} if name == "context" else required
     if (
         type(args) is not dict
-        or set(args) != {"repository", "number"}
+        or not required <= set(args) <= allowed
+        or ("include_workflow_jobs" in args and type(args["include_workflow_jobs"]) is not bool)
         or type(args["number"]) is not int
         or args["number"] < 1
         or type(args["repository"]) is not str
@@ -281,7 +286,9 @@ def _invoke(name, args):
     if name == "prs":
         return issue_pull_requests_state(number, repository=repository)
     if name == "context":
-        return context_state(pr=number, repository=repository, include_impact=False)
+        options = {} if args.get("include_workflow_jobs", True) else {"job_limit": 0}
+        return context_state(pr=number, repository=repository, include_impact=False,
+                             parallel_live=True, **options)
     raise ValueError("tool_not_found")
 
 

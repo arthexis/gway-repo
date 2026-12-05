@@ -69,8 +69,20 @@ class McpStdioTests(unittest.TestCase):
                 }
             )
         call.assert_called_once_with(
-            pr=5, repository="arthexis/gway-repo", include_impact=False
+            pr=5, repository="arthexis/gway-repo", include_impact=False, parallel_live=True
         )
+
+    def test_context_can_skip_only_workflow_job_details(self):
+        args = {"repository": "arthexis/gway-repo", "number": 5, "include_workflow_jobs": False}
+        with patch.object(mcp_stdio, "context_state", return_value={}) as call:
+            self.assertEqual(mcp_stdio._invoke("context", args), {})
+            call.assert_called_once_with(pr=5, repository="arthexis/gway-repo",
+                                         include_impact=False, parallel_live=True, job_limit=0)
+            call.reset_mock()
+            for bad in ({**args, "include_workflow_jobs": 0}, {**args, "path": "/tmp"}):
+                with self.assertRaisesRegex(ValueError, "invalid_arguments"):
+                    mcp_stdio._invoke("context", bad)
+            call.assert_not_called()
 
     def test_unauthorized_and_unknown_calls_rejected(self):
         for name, arguments in (

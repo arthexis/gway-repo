@@ -51,6 +51,9 @@ def _tool(name, description, *, extra=None):
     }
 
 
+_CONTEXT_SECTIONS = ("reviews", "checks", "workflows")
+
+
 TOOLS = [
     _tool("pr", "Read bounded pull-request metadata."),
     _tool("issue", "Read bounded issue metadata."),
@@ -60,8 +63,18 @@ TOOLS = [
     _tool("prs", "Find pull requests linked to an issue."),
     _tool(
         "context",
-        "Read GitHub PR context. Set include_workflow_jobs=false for run summaries only.",
-        extra={"include_workflow_jobs": {"type": "boolean", "default": True}},
+        "Read PR context. Omit sections for the full default, or select reviews, "
+        "checks, and workflows. An empty array returns just the PR metadata. "
+        "Set include_workflow_jobs=false for run summaries only.",
+        extra={
+            "include_workflow_jobs": {"type": "boolean", "default": True},
+            "sections": {
+                "type": "array",
+                "items": {"type": "string", "enum": list(_CONTEXT_SECTIONS)},
+                "maxItems": len(_CONTEXT_SECTIONS),
+                "uniqueItems": True,
+            },
+        },
     ),
 ]
 
@@ -263,7 +276,11 @@ def _invoke(name, args):
     if name in _GITHUB_HANDLERS:
         return _GITHUB_HANDLERS[name](args)
     required = {"repository", "number"}
-    allowed = required | {"include_workflow_jobs"} if name == "context" else required
+    allowed = (
+        required | {"include_workflow_jobs", "sections"}
+        if name == "context"
+        else required
+    )
     if (
         type(args) is not dict
         or not required <= set(args) <= allowed
@@ -293,6 +310,21 @@ def _invoke(name, args):
         return issue_pull_requests_state(number, repository=repository)
     if name == "context":
         options = {} if args.get("include_workflow_jobs", True) else {"job_limit": 0}
+        if "sections" in args:
+            sections = args["sections"]
+            if (
+                type(sections) is not list
+                or len(sections) > len(_CONTEXT_SECTIONS)
+                or any(
+                    type(section) is not str or section not in _CONTEXT_SECTIONS
+                    for section in sections
+                )
+                or len(set(sections)) != len(sections)
+            ):
+                raise ValueError("invalid_arguments")
+            options.update(
+                {f"include_{name}": name in sections for name in _CONTEXT_SECTIONS}
+            )
         return context_state(
             pr=number,
             repository=repository,

@@ -292,3 +292,19 @@ GWay Remote owns tool discovery and the effective `read`/`execute` boundary.
 The Actions and repository-control adapters are now staged in a separate migration PR: workflow listing, paginated runs, workflow health, per-run jobs/errors, branch-effective rules, commit checks, manual dispatch and cancellation. The provider retains initial parity with the explicitly reviewed legacy repository set. Live federation, per-tool execute scope and deployment lifecycle are still separate acceptance stages.
 **Do not retire existing GWay Remote GitHub builtins until live parity is
 verified and an operator-approved rollback is available.**
+
+
+### Select sections in MCP pull-request context
+
+`repo__context` includes pull-request metadata, reviews, checks, and workflows
+by default, as before. To fetch just checks alongside the pull-request metadata:
+
+```json
+{"repository":"arthexis/gway-repo","number":20,"sections":["checks"]}
+```
+
+Select any combination of `reviews`, `checks`, and `workflows`. An empty array
+fetches the pull-request metadata alone. Unselected sections are not fetched;
+their response fields remain `null`, and `included_sections` records what was
+included. If selecting workflows, `include_workflow_jobs: false` keeps the run
+summaries without fetching job details.

@@ -233,3 +233,53 @@ def test_workflow_state_summarizes_failed_steps(
         {"number": 2, "name": "Ruff format", "conclusion": "failure"}
     ]
     assert result["runs_truncated"] is False
+
+
+def test_review_summary_requests_no_comments_and_labels_sample(monkeypatch):
+    monkeypatch.setattr(live, "_token", lambda: "synthetic")
+
+    def graphql(query, variables):
+        assert "comments" not in query and "body" not in query
+        assert "first: 50" in query
+        assert variables == {"owner": "arthexis", "name": "demo", "number": 4}
+        return {
+            "repository": {
+                "pullRequest": {
+                    "reviewDecision": "APPROVED",
+                    "reviewThreads": {
+                        "nodes": [{"isResolved": True}, {"isResolved": False}],
+                        "pageInfo": {"hasNextPage": True},
+                    },
+                }
+            }
+        }
+
+    monkeypatch.setattr(live, "_request_graphql", graphql)
+    monkeypatch.setattr(
+        live, "_request_json", lambda *_: pytest.fail("extra REST request")
+    )
+    result = live.review_summary_state(4, repository="arthexis/demo")
+    assert result["decision"] == "APPROVED" and result["decision_source"] == "graphql"
+    assert result["threads_sampled"] == 2 and result["unresolved_count"] == 1
+    assert result["threads_truncated"] is True
+    assert "reviews" not in result and "threads" not in result
+
+
+def test_review_summary_without_graphql_preserves_unknown_count(monkeypatch):
+    monkeypatch.setattr(live, "_token", lambda: None)
+    monkeypatch.setattr(
+        live,
+        "_request_json",
+        lambda *_: [
+            {
+                "state": "CHANGES_REQUESTED",
+                "user": {"login": "synthetic"},
+                "body": "not returned",
+            },
+        ],
+    )
+    result = live.review_summary_state(4, repository="arthexis/demo")
+    assert result["decision"] == "CHANGES_REQUESTED"
+    assert result["decision_source"] == "review_submissions"
+    assert result["threads_available"] is False and result["unresolved_count"] is None
+    assert "not returned" not in str(result)

@@ -308,3 +308,10 @@ fetches the pull-request metadata alone. Unselected sections are not fetched;
 their response fields remain `null`, and `included_sections` records what was
 included. If selecting workflows, `include_workflow_jobs: false` keeps the run
 summaries without fetching job details.
+
+For MCP, `repo__reviews` accepts optional `summary_only: true`. This
+returns the review decision and counts from at most 50 review threads, not
+the list of reviews or comments. `threads_truncated` means the unresolved
+count describes the sampled page only. Without GraphQL identity, the
+decision can come from REST submissions and the unresolved count is null.
+Omitting the option or supplying false keeps the full legacy response.

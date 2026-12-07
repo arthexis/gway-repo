@@ -254,6 +254,83 @@ def _review_threads(
     return decision if isinstance(decision, str) else None, threads, truncated
 
 
+def review_summary_state(number: int, *, repository: str) -> dict[str, object]:
+    """Read a compact decision and a bounded thread count, without comment text."""
+    repo = resolve_repository(repository)
+    result = {
+        "kind": "reviews",
+        "summary_only": True,
+        "repository": repo,
+        "number": number,
+        "decision": None,
+        "decision_source": "graphql",
+        "threads_available": False,
+        "threads_sampled": 0,
+        "threads_truncated": False,
+        "unresolved_count": None,
+    }
+    if _token() is None:
+        reviews, truncated = _review_submissions(repo, number, 100, 0)
+        return dict(
+            result,
+            decision=_review_decision(reviews),
+            decision_source="review_submissions",
+            reviews_truncated=truncated,
+        )
+
+    owner, name = repo.split("/", 1)
+    data = _request_graphql(
+        """
+        query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) {
+            pullRequest(number: $number) {
+              reviewDecision
+              reviewThreads(first: 50) {
+                pageInfo { hasNextPage }
+                nodes { isResolved }
+              }
+            }
+          }
+        }
+        """,
+        {"owner": owner, "name": name, "number": number},
+    )
+    repo_data = data.get("repository")
+    pull = repo_data.get("pullRequest") if isinstance(repo_data, dict) else None
+    if not isinstance(pull, dict):
+        raise GitHubAPIError("GitHub GraphQL could not resolve the pull request")
+    decision = pull.get("reviewDecision")
+    if decision not in ("APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"):
+        reviews, truncated = _review_submissions(repo, number, 100, 0)
+        result.update(
+            decision=_review_decision(reviews),
+            decision_source="review_submissions",
+            reviews_truncated=truncated,
+        )
+    else:
+        result["decision"] = decision
+    threads = pull.get("reviewThreads")
+    nodes = threads.get("nodes") if isinstance(threads, dict) else None
+    page = threads.get("pageInfo") if isinstance(threads, dict) else None
+    if (
+        isinstance(nodes, list)
+        and len(nodes) <= 50
+        and isinstance(page, dict)
+        and type(page.get("hasNextPage")) is bool
+        and all(
+            isinstance(node, dict) and type(node.get("isResolved")) is bool
+            for node in nodes
+        )
+    ):
+        result.update(
+            threads_available=True,
+            threads_sampled=len(nodes),
+            threads_truncated=page["hasNextPage"],
+            unresolved_count=sum(not node["isResolved"] for node in nodes),
+        )
+    return result
+
+
 def review_state(
     number: int,
     repository: str | None = None,

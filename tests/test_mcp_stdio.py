@@ -236,3 +236,23 @@ class ExistingGithubIdentityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_review_summary_is_explicit_and_legacy_stays_unchanged():
+    args = {"repository": "arthexis/demo", "number": 4}
+    with (
+        patch.object(mcp_stdio, "review_state") as full,
+        patch.object(mcp_stdio, "review_summary_state") as summary,
+    ):
+        assert mcp_stdio._invoke("reviews", args) is full.return_value
+        assert (
+            mcp_stdio._invoke("reviews", {**args, "summary_only": False})
+            is full.return_value
+        )
+        assert (
+            mcp_stdio._invoke("reviews", {**args, "summary_only": True})
+            is summary.return_value
+        )
+        summary.assert_called_once_with(4, repository="arthexis/demo")
+        with unittest.TestCase().assertRaisesRegex(ValueError, "invalid_arguments"):
+            mcp_stdio._invoke("reviews", {**args, "summary_only": 1})

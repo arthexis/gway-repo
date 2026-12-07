@@ -96,6 +96,68 @@ class McpStdioTests(unittest.TestCase):
                     mcp_stdio._invoke("context", bad)
             call.assert_not_called()
 
+    def test_context_sections_skip_unselected_provider_calls(self):
+        base = {"repository": "arthexis/gway-repo", "number": 5}
+        with (
+            patch(
+                "gway_repo.context.pull_request_state",
+                return_value={"head": {"sha": "a" * 40}},
+            ) as pr,
+            patch("gway_repo.context.review_state", return_value={}) as reviews,
+            patch("gway_repo.context.check_state", return_value={}) as checks,
+            patch("gway_repo.context.workflow_state", return_value={}) as workflows,
+            patch("gway_repo.context._pr_summary", return_value={}),
+        ):
+            result = mcp_stdio._invoke("context", {**base, "sections": ["checks"]})
+            self.assertEqual(result["included_sections"], ["pull_request", "checks"])
+            self.assertIsNone(result["workflows"])
+            self.assertIsNone(result["reviews"])
+            checks.assert_called_once()
+            self.assertEqual(checks.call_args.kwargs["sha"], "a" * 40)
+            pr.assert_called_once()
+            reviews.assert_not_called()
+            workflows.assert_not_called()
+
+            checks.reset_mock()
+            metadata = mcp_stdio._invoke("context", {**base, "sections": []})
+            self.assertEqual(metadata["included_sections"], ["pull_request"])
+            checks.assert_not_called()
+            reviews.assert_not_called()
+            workflows.assert_not_called()
+
+            picked = mcp_stdio._invoke(
+                "context",
+                {
+                    **base,
+                    "sections": ["workflows"],
+                    "include_workflow_jobs": False,
+                },
+            )
+            self.assertEqual(picked["included_sections"], ["pull_request", "workflows"])
+            self.assertIs(picked["workflows"]["jobs_included"], False)
+            self.assertEqual(workflows.call_args.kwargs["job_limit"], 0)
+
+    def test_context_sections_reject_unknown_duplicate_and_non_list_inputs(self):
+        base = {"repository": "arthexis/gway-repo", "number": 5}
+        with patch.object(mcp_stdio, "context_state") as call:
+            for value in (
+                None,
+                "checks",
+                ["impact"],
+                ["checks", "checks"],
+                [{}],
+                [True],
+                ["checks", "reviews", "workflows", "impact"],
+            ):
+                with (
+                    self.subTest(value=value),
+                    self.assertRaisesRegex(ValueError, "invalid_arguments"),
+                ):
+                    mcp_stdio._invoke("context", {**base, "sections": value})
+            with self.assertRaisesRegex(ValueError, "invalid_arguments"):
+                mcp_stdio._invoke("pr", {**base, "sections": ["checks"]})
+            call.assert_not_called()
+
     def test_unauthorized_and_unknown_calls_rejected(self):
         for name, arguments in (
             ("node_deploy", {"repository": "arthexis/gway-repo", "number": 1}),

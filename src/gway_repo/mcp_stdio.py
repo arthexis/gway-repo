@@ -26,6 +26,7 @@ pull_request_state = _lazy_handler(".github", "pull_request_state")
 issue_pull_requests_state = _lazy_handler(".links", "issue_pull_requests_state")
 check_state = _lazy_handler(".live", "check_state")
 review_state = _lazy_handler(".live", "review_state")
+review_summary_state = _lazy_handler(".live", "review_summary_state")
 workflow_state = _lazy_handler(".live", "workflow_state")
 
 PROTOCOL = "2025-03-26"
@@ -57,7 +58,12 @@ _CONTEXT_SECTIONS = ("reviews", "checks", "workflows")
 TOOLS = [
     _tool("pr", "Read bounded pull-request metadata."),
     _tool("issue", "Read bounded issue metadata."),
-    _tool("reviews", "Read a pull request's review state."),
+    _tool(
+        "reviews",
+        "Read a pull request's review state. Set summary_only=true for a decision "
+        "and sampled thread counts without comments.",
+        extra={"summary_only": {"type": "boolean", "default": False}},
+    ),
     _tool("checks", "Read a pull request's CI checks."),
     _tool("workflows", "Read a pull request's workflow runs."),
     _tool("prs", "Find pull requests linked to an issue."),
@@ -276,11 +282,11 @@ def _invoke(name, args):
     if name in _GITHUB_HANDLERS:
         return _GITHUB_HANDLERS[name](args)
     required = {"repository", "number"}
-    allowed = (
-        required | {"include_workflow_jobs", "sections"}
-        if name == "context"
-        else required
-    )
+    allowed = set(required)
+    if name == "context":
+        allowed.update(("include_workflow_jobs", "sections"))
+    elif name == "reviews":
+        allowed.add("summary_only")
     if (
         type(args) is not dict
         or not required <= set(args) <= allowed
@@ -288,6 +294,7 @@ def _invoke(name, args):
             "include_workflow_jobs" in args
             and type(args["include_workflow_jobs"]) is not bool
         )
+        or ("summary_only" in args and type(args["summary_only"]) is not bool)
         or type(args["number"]) is not int
         or args["number"] < 1
         or type(args["repository"]) is not str
@@ -301,6 +308,8 @@ def _invoke(name, args):
     if name == "issue":
         return issue_state(number, repository=repository)
     if name == "reviews":
+        if args.get("summary_only", False):
+            return review_summary_state(number, repository=repository)
         return review_state(number, repository=repository)
     if name == "checks":
         return check_state(number, repository=repository)

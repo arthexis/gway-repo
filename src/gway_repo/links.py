@@ -119,8 +119,11 @@ def issue_pull_requests_state(
             repo,
             f"issues/{issue}/timeline?per_page={per_page}&page={page}",
         )
-        if (not isinstance(payload, list) or len(payload) > per_page
-                or any(not isinstance(item, dict) for item in payload)):
+        if (
+            not isinstance(payload, list)
+            or len(payload) > per_page
+            or any(not isinstance(item, dict) for item in payload)
+        ):
             raise GitHubAPIError("GitHub issue timeline response was not a valid page")
         events.extend(payload)
         if len(payload) < per_page:

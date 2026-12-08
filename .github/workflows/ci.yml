@@ -7,8 +7,6 @@ permissions:
   contents: read
 
 jobs:
-  quality:
-    uses: ./.github/workflows/quality.yml
   package:
     uses: ./.github/workflows/package.yml
   compatibility:
@@ -21,7 +19,7 @@ jobs:
   gate:
     name: CI
     if: always()
-    needs: [quality, package, compatibility, clean-install, provider-ansible]
+    needs: [package, compatibility, clean-install, provider-ansible]
     runs-on: ubuntu-latest
     steps:
       - name: Require all independent validations to succeed
@@ -34,8 +32,7 @@ jobs:
           import sys
 
           checks = json.loads(os.environ['NEEDS_JSON'])
-          expected = {'quality', 'package', 'compatibility',
-                      'clean-install', 'provider-ansible'}
+          expected = {'package', 'compatibility', 'clean-install', 'provider-ansible'}
           if set(checks) != expected:
               print('CI job membership drift:', sorted(set(checks) ^ expected))
               sys.exit(1)

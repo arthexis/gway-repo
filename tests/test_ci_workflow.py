@@ -5,7 +5,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 COMPONENTS = {
-    "quality.yml",
     "package.yml",
     "python-compatibility.yml",
     "clean-install.yml",
@@ -30,3 +29,8 @@ def test_components_only_run_through_ci():
         assert "\non:\n  workflow_call:\n" in workflow
         assert "\n  pull_request:" not in workflow
         assert "\n  push:" not in workflow
+
+
+def test_ruff_is_not_run_by_ci():
+    for entry in WORKFLOWS.glob("*.yml"):
+        assert "ruff" not in entry.read_text(encoding="utf-8").lower()

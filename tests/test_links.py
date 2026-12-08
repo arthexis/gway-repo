@@ -155,3 +155,32 @@ def test_issue_pull_requests_validates_limits() -> None:
         links.issue_pull_requests_state(7, repository="arthexis/demo", limit=-1)
     with pytest.raises(ValueError, match="event_limit"):
         links.issue_pull_requests_state(7, repository="arthexis/demo", event_limit=-1)
+
+
+@pytest.mark.parametrize("payload", [[None] * 100, [{}] * 101, {"message": "not a page"}])
+def test_malformed_timeline_page_fails_without_fetching_more(monkeypatch, payload):
+    calls = []
+
+    def fake_request(repository, endpoint):
+        calls.append(endpoint)
+        return payload
+
+    monkeypatch.setattr(links, "_request_json", fake_request)
+    with pytest.raises(links.GitHubAPIError, match="not a valid page"):
+        links.issue_pull_requests_state(7, repository="arthexis/demo")
+    assert calls == ["issues/7/timeline?per_page=100&page=1"]
+
+
+def test_default_timeline_consumes_at_most_three_pages(monkeypatch):
+    calls = []
+
+    def fake_request(repository, endpoint):
+        calls.append(endpoint)
+        return [{}] * 100
+
+    monkeypatch.setattr(links, "_request_json", fake_request)
+    result = links.issue_pull_requests_state(7, repository="arthexis/demo")
+    assert calls == [f"issues/7/timeline?per_page=100&page={page}" for page in (1, 2, 3)]
+    assert result["summary"] == {
+        "pull_requests": 0, "events_scanned": 300, "timeline_truncated": True,
+    }

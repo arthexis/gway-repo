@@ -29,7 +29,11 @@ def project_path(project: str) -> Path:
                     return parent
         raise ValueError("cannot locate active GWay checkout")
     result = subprocess.run(
-        ["gway", "path", project], check=True, capture_output=True, text=True, timeout=10
+        ["gway", "path", project],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=10,
     )
     lines = result.stdout.strip().splitlines()
     if len(lines) != 1:
@@ -49,8 +53,10 @@ def github_repo(path: Path) -> str:
         timeout=10,
     )
     repo = github_repository(result.stdout.strip())
-    if not repo or not _REPO.fullmatch(repo) or any(
-        part in (".", "..") for part in repo.split("/")
+    if (
+        not repo
+        or not _REPO.fullmatch(repo)
+        or any(part in (".", "..") for part in repo.split("/"))
     ):
         raise ValueError("origin is not a supported GitHub repository")
     return repo
@@ -102,8 +108,15 @@ def submit_issue(project: str, text: str) -> str:
         try:
             result = subprocess.run(
                 [
-                    "gh", "issue", "create", "--repo", repo,
-                    "--title", title, "--body", body or "",
+                    "gh",
+                    "issue",
+                    "create",
+                    "--repo",
+                    repo,
+                    "--title",
+                    title,
+                    "--body",
+                    body or "",
                 ],
                 check=True,
                 capture_output=True,

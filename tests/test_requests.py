@@ -38,10 +38,13 @@ def test_self_resolution(monkeypatch, tmp_path):
     assert requests.project_path("gway") == tmp_path
 
 
-@pytest.mark.parametrize("origin", [
-    "https://github.com/arthexis/gway-lcd.git",
-    "git@github.com:arthexis/gway-lcd.git",
-])
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://github.com/arthexis/gway-lcd.git",
+        "git@github.com:arthexis/gway-lcd.git",
+    ],
+)
 def test_origin(monkeypatch, origin):
     monkeypatch.setattr(
         requests.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=origin)
@@ -56,8 +59,15 @@ def test_submit_uses_exact_repository(monkeypatch):
 
     def fake_run(args, **kwargs):
         assert args == [
-            "gh", "issue", "create", "--repo", "arthexis/example",
-            "--title", "Title", "--body", "Details",
+            "gh",
+            "issue",
+            "create",
+            "--repo",
+            "arthexis/example",
+            "--title",
+            "Title",
+            "--body",
+            "Details",
         ]
         assert kwargs["timeout"] == 30
         return SimpleNamespace(stdout="https://github.com/arthexis/example/issues/1\n")

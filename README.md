@@ -315,3 +315,18 @@ the list of reviews or comments. `threads_truncated` means the unresolved
 count describes the sampled page only. Without GraphQL identity, the
 decision can come from REST submissions and the unresolved count is null.
 Omitting the option or supplying false keeps the full legacy response.
+
+## Explicit issue creation
+
+The former gway-request operation is available as:
+
+```console
+gway repo create-issue lcd-sound "Review LCD behavior"
+```
+
+The first line becomes the title and remaining lines the body. The operation
+resolves the installed project's Git origin (including the GWay checkout
+itself), uses existing GitHub authentication, and returns the issue URL.
+An ambiguous submission result must be reconciled before retrying; it is never
+retried automatically. Existing read-only issue queries and the MCP catalog
+are unchanged. Use the new command instead of the old request adapter.

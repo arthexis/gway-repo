@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
-import sqlite3
 from pathlib import Path, PurePosixPath
 
+from .cache import read_json, write_json
 from .discovery import find_root
 from .mapping import _cache_path, _full_map, _index_entries
 from .symbols import _blob_index, _qualified_name
@@ -15,47 +14,13 @@ _RELATION_KINDS = {"defines", "import", "call", "inheritance", "tested_by"}
 
 
 def _graph_cache_get(root: Path, tree_sha: str) -> dict[str, object] | None:
-    path = _cache_path(root)
-    if not path.exists():
-        return None
     key = f"v{_RELATION_CACHE_VERSION}:{tree_sha}"
-    try:
-        with sqlite3.connect(path) as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS relation_graphs "
-                "(cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL)"
-            )
-            row = connection.execute(
-                "SELECT payload FROM relation_graphs WHERE cache_key = ?",
-                (key,),
-            ).fetchone()
-    except (OSError, sqlite3.Error):
-        return None
-    if row is None:
-        return None
-    try:
-        payload = json.loads(row[0])
-    except json.JSONDecodeError:
-        return None
-    return payload if isinstance(payload, dict) else None
+    return read_json(_cache_path(root), "relation_graphs", key)
 
 
 def _graph_cache_put(root: Path, tree_sha: str, payload: dict[str, object]) -> None:
-    path = _cache_path(root)
     key = f"v{_RELATION_CACHE_VERSION}:{tree_sha}"
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(path) as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS relation_graphs "
-                "(cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL)"
-            )
-            connection.execute(
-                "INSERT OR REPLACE INTO relation_graphs(cache_key, payload) VALUES (?, ?)",
-                (key, json.dumps(payload, sort_keys=True, separators=(",", ":"))),
-            )
-    except (OSError, sqlite3.Error):
-        return
+    write_json(_cache_path(root), "relation_graphs", key, payload)
 
 
 def _symbol_id(

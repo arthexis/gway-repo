@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import json
-import sqlite3
 import subprocess
 from pathlib import Path, PurePosixPath
 
+from .cache import read_json, write_json
 from .discovery import find_root, repository_info
 
 _CACHE_VERSION = 1
@@ -75,45 +74,11 @@ def _cache_path(root: Path) -> Path:
 
 
 def _cache_get(root: Path, key: str) -> dict[str, object] | None:
-    path = _cache_path(root)
-    if not path.exists():
-        return None
-    try:
-        with sqlite3.connect(path) as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS maps "
-                "(cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL)"
-            )
-            row = connection.execute(
-                "SELECT payload FROM maps WHERE cache_key = ?",
-                (key,),
-            ).fetchone()
-    except (OSError, sqlite3.Error):
-        return None
-    if row is None:
-        return None
-    try:
-        payload = json.loads(row[0])
-    except json.JSONDecodeError:
-        return None
-    return payload if isinstance(payload, dict) else None
+    return read_json(_cache_path(root), "maps", key)
 
 
 def _cache_put(root: Path, key: str, payload: dict[str, object]) -> None:
-    path = _cache_path(root)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(path) as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS maps "
-                "(cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL)"
-            )
-            connection.execute(
-                "INSERT OR REPLACE INTO maps(cache_key, payload) VALUES (?, ?)",
-                (key, json.dumps(payload, sort_keys=True, separators=(",", ":"))),
-            )
-    except (OSError, sqlite3.Error):
-        return
+    write_json(_cache_path(root), "maps", key, payload)
 
 
 def _index_entries(root: Path) -> list[dict[str, object]]:

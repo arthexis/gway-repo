@@ -328,3 +328,10 @@ def impact(
         visit_limit=visit_limit,
         refresh=refresh,
     )
+
+
+def create_issue(project: str, text: str) -> str:
+    """Explicitly create an issue against an installed project's GitHub origin."""
+    from .requests import submit_issue
+
+    return submit_issue(project, text)

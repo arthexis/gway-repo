@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import ast
-import json
-import sqlite3
 import subprocess
 from pathlib import Path
 
+from .cache import read_json, write_json
 from .discovery import find_root
 from .mapping import _cache_path, _full_map, _index_entries
 
@@ -31,47 +30,13 @@ def _blob_bytes(root: Path, object_id: str) -> bytes:
 
 
 def _cache_get(root: Path, object_id: str) -> dict[str, object] | None:
-    path = _cache_path(root)
-    if not path.exists():
-        return None
     key = f"v{_SYMBOL_CACHE_VERSION}:{object_id}"
-    try:
-        with sqlite3.connect(path) as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS symbol_blobs "
-                "(cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL)"
-            )
-            row = connection.execute(
-                "SELECT payload FROM symbol_blobs WHERE cache_key = ?",
-                (key,),
-            ).fetchone()
-    except (OSError, sqlite3.Error):
-        return None
-    if row is None:
-        return None
-    try:
-        payload = json.loads(row[0])
-    except json.JSONDecodeError:
-        return None
-    return payload if isinstance(payload, dict) else None
+    return read_json(_cache_path(root), "symbol_blobs", key)
 
 
 def _cache_put(root: Path, object_id: str, payload: dict[str, object]) -> None:
-    path = _cache_path(root)
     key = f"v{_SYMBOL_CACHE_VERSION}:{object_id}"
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(path) as connection:
-            connection.execute(
-                "CREATE TABLE IF NOT EXISTS symbol_blobs "
-                "(cache_key TEXT PRIMARY KEY, payload TEXT NOT NULL)"
-            )
-            connection.execute(
-                "INSERT OR REPLACE INTO symbol_blobs(cache_key, payload) VALUES (?, ?)",
-                (key, json.dumps(payload, sort_keys=True, separators=(",", ":"))),
-            )
-    except (OSError, sqlite3.Error):
-        return
+    write_json(_cache_path(root), "symbol_blobs", key, payload)
 
 
 def _unparse(node: ast.AST | None) -> str | None:

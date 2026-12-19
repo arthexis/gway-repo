@@ -30,3 +30,17 @@ def test_components_only_run_through_ci():
         assert "\non:\n  workflow_call:\n" in workflow
         assert "\n  pull_request:" not in workflow
         assert "\n  push:" not in workflow
+
+
+def test_runtime_matrix_and_manual_forward_coverage():
+    required = (WORKFLOWS / "python-compatibility.yml").read_text(encoding="utf-8")
+    assert """default: '["3.11", "3.12"]'""" in required
+    assert "fromJSON(inputs.test-python-versions)" in required
+    assert "needs: [quality, tests]" in required
+    exploratory = (WORKFLOWS / "python-forward-compatibility.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "\non:\n  workflow_dispatch:\n" in exploratory
+    assert "\n  pull_request:" not in exploratory
+    assert "\n  push:" not in exploratory
+    assert """test-python-versions: '["3.13", "3.14"]'""" in exploratory

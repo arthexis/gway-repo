@@ -43,4 +43,4 @@ def test_runtime_matrix_and_manual_forward_coverage():
     assert "\non:\n  workflow_dispatch:\n" in exploratory
     assert "\n  pull_request:" not in exploratory
     assert "\n  push:" not in exploratory
-    assert """test-python-versions: '["3.13", "3.14"]'""" in exploratory
+    assert """test-python-versions: '["3.14"]'""" in exploratory

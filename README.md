@@ -294,6 +294,29 @@ The Actions and repository-control adapters are now staged in a separate migrati
 verified and an operator-approved rollback is available.**
 
 
+### Diagnose workflow failures without build logs
+
+`repo__github_workflow_errors` accepts a repository, workflow run ID, optional
+job ID, and optional limit (1–30). It reads the observed run attempt and up to
+five failed jobs, following only their verified GitHub check-run references.
+The job ID is selected before the five-job cap. A job with no reported steps
+can still have check output or annotations revealing a startup failure.
+
+The response includes fixed diagnostic reason codes, their evidence sources,
+annotation counts, and explicit completeness or access errors. Diagnostic
+codes describe **reported** evidence, not independently verified causes;
+unrecognized messages are not exported, and absence of a code is not proof
+that there is no infrastructure problem. Raw logs and annotation text are
+withheld because they can include secrets and other untrusted content.
+Requests are limited to 12 GitHub GETs and 256 KiB per response; longer
+annotation lists are reported as partial. The provider reuses its existing
+GitHub identity, which must already have Actions and Checks read access.
+
+This diagnostic operation follows the existing owner-scoped `arthexis/*`
+PR/issue/check read policy, subject to GitHub's existing token permissions.
+Workflow mutation and other repository policies are unchanged. Deploy and verify the provider pin through GWay Remote before
+relying on the new response fields.
+
 ### Select sections in MCP pull-request context
 
 `repo__context` includes pull-request metadata, reviews, checks, and workflows

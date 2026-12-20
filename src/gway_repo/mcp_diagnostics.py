@@ -188,10 +188,14 @@ def errors(args):
             or job["id"] in seen
             or job.get("run_id") != run_id
             or job.get("run_attempt", attempt) != attempt
-            or not isinstance(job.get("steps"), list)
-            or any(not isinstance(step, dict) for step in job["steps"])
         ):
             raise WorkflowError("github_invalid_job_identity")
+        steps = job.get("steps")
+        if steps is not None and (
+            not isinstance(steps, list)
+            or any(not isinstance(step, dict) for step in steps)
+        ):
+            raise WorkflowError("github_invalid_response")
         seen.add(job["id"])
     if job_id is not None and job_id not in seen:
         raise WorkflowError("github_job_not_in_run_attempt")
@@ -204,9 +208,10 @@ def errors(args):
     selected = failed[:_MAX_JOBS]
     failures = []
     for job in selected:
+        reported_steps = job.get("steps") or []
         steps = [
             _fields(step, STEP)
-            for step in job["steps"]
+            for step in reported_steps
             if step.get("conclusion") == "failure"
         ]
         failures.append(
@@ -214,7 +219,7 @@ def errors(args):
                 "job": _fields(job, JOB),
                 "failed_steps": steps[:limit],
                 "failed_steps_truncated": len(steps) > limit,
-                "steps_reported": bool(job["steps"]),
+                "steps_reported": bool(reported_steps),
                 "log_excerpt": "withheld_untrusted_build_output",
                 "diagnostics": _diagnostic(repository, job, limit),
             }

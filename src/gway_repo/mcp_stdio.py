@@ -131,7 +131,8 @@ TOOLS.extend(
         ),
         _github_tool(
             "github_workflow_errors",
-            "Read failed job and step metadata without raw build logs.",
+            "Read failed job/step metadata and bounded check-run diagnostic codes, "
+            "including failures with no steps; no raw logs or annotation text.",
             {
                 "repository": _REPOSITORY,
                 "run_id": _NUMBER,

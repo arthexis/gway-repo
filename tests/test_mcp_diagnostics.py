@@ -87,6 +87,14 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertNotIn(BILLING, json.dumps(result))
         self.assertEqual(api.call_count, 4)
 
+    def test_missing_steps_still_look_up_check(self):
+        missing = job()
+        del missing["steps"]
+        for record in (job(steps=None), missing):
+            result, api = self.fetch(jobs=[record])
+            self.assertFalse(result["failures"][0]["steps_reported"])
+            self.assertEqual(api.call_count, 4)
+
     def test_check_output_when_there_are_no_annotations(self):
         result, api = self.fetch(
             responses={

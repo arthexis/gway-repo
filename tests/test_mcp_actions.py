@@ -93,30 +93,26 @@ class GithubMcpMigrationTests(unittest.TestCase):
         self.assertTrue(summary["older_runs_unchecked"])
 
     def test_errors_withhold_logs(self):
-        with (
-            patch.object(
-                mcp_workflows,
-                "status",
-                return_value={
+        from gway_repo import mcp_diagnostics
+
+        with patch.object(
+            mcp_diagnostics,
+            "_get_authorized",
+            side_effect=[
+                {"id": 42, "run_attempt": 1},
+                {
+                    "total_count": 1,
                     "jobs": [
                         {
                             "id": 8,
-                            "conclusion": "failure",
+                            "run_id": 42,
                             "name": "failed-job",
+                            "conclusion": "failure",
+                            "steps": [{"name": "Build", "conclusion": "failure"}],
                         }
-                    ]
+                    ],
                 },
-            ),
-            patch.object(
-                mcp_workflows,
-                "_request",
-                return_value={
-                    "id": 8,
-                    "name": "failed-job",
-                    "conclusion": "failure",
-                    "steps": [{"name": "Build", "conclusion": "failure"}],
-                },
-            ),
+            ],
         ):
             result = mcp_workflows.errors({"repository": REPO, "run_id": 42})
         self.assertFalse(result["logs_available"])
@@ -124,6 +120,7 @@ class GithubMcpMigrationTests(unittest.TestCase):
             result["failures"][0]["log_excerpt"],
             "withheld_untrusted_build_output",
         )
+        self.assertEqual(result["failures"][0]["failed_steps"][0]["name"], "Build")
 
     def test_branch_rules_array_and_no_deploy(self):
         with patch.object(mcp_read, "_get", return_value=[]):

@@ -216,39 +216,7 @@ def status(args):
 
 
 def errors(args):
-    if (
-        type(args) is not dict
-        or set(args) - {"repository", "run_id", "job_id", "limit"}
-        or not {"repository", "run_id"} <= set(args)
-    ):
-        raise ValueError("invalid_arguments")
-    repo, run_id = args["repository"], _positive(args["run_id"], 10**18)
-    limit = _positive(args.get("limit", 20), 30)
-    job_id = _positive(args["job_id"], 10**18) if "job_id" in args else None
-    record = status({"repository": repo, "run_id": run_id})
-    jobs = [j for j in record["jobs"] if j["conclusion"] == "failure"][:5]
-    if job_id is not None:
-        jobs = [j for j in jobs if j["id"] == job_id]
-    # Logs can contain arbitrary secrets despite masking. Do not export raw lines.
-    # Return bounded job/step failure metadata instead of unsafe excerpts.
-    summaries = []
-    for job in jobs:
-        detail = _request(repo, "jobs/" + str(job["id"]))
-        summaries.append(
-            {
-                "job": _fields(detail, JOB),
-                "failed_steps": [
-                    _fields(s, STEP)
-                    for s in detail.get("steps", [])
-                    if s.get("conclusion") == "failure"
-                ][:limit],
-                "log_excerpt": "withheld_untrusted_build_output",
-            }
-        )
-    return {
-        "source": "github_live",
-        "repository": repo,
-        "run_id": run_id,
-        "failures": summaries,
-        "logs_available": False,
-    }
+    """Retain the existing MCP operation; delegate to bounded check diagnostics."""
+    from .mcp_diagnostics import errors as diagnostic_errors
+
+    return diagnostic_errors(args)

@@ -23,7 +23,11 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def _get(repository, path, params=None):
     """Only a caller-selected, allowlisted repository; paths built internally."""
-    _allowed(repository)
+    return _get_authorized(_allowed(repository), path, params)
+
+
+def _get_authorized(repository, path, params=None):
+    """Internal GET transport; callers must enforce operation-specific policy."""
     token = github_token()
     if not token:
         raise WorkflowError("github_not_configured")

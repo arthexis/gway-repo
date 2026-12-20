@@ -17,8 +17,10 @@ _SHA = re.compile(r"[0-9a-f]{40}")
 # Export only fixed classifications, not arbitrary annotation strings or paths.
 _SIGNATURES = {
     "account_payment_or_spending_limit": (
-        "job was not started because recent account payments have failed or "
-        "your spending limit needs to be increased",
+        (
+            "job was not started because recent account payments have failed or "
+            "your spending limit needs to be increased"
+        ),
     ),
     "spending_limit": (
         "job was not started because you have exceeded your spending limit",
@@ -99,9 +101,12 @@ def _diagnostic(repository, job, limit):
         # potentially different synthetic merge SHA.
         job_sha = job.get("head_sha")
         check_sha = check.get("head_sha")
-        if isinstance(job_sha, str) and _SHA.fullmatch(job_sha):
-            if check_sha != job_sha:
-                raise WorkflowError("github_check_head_mismatch")
+        if (
+            isinstance(job_sha, str)
+            and _SHA.fullmatch(job_sha)
+            and check_sha != job_sha
+        ):
+            raise WorkflowError("github_check_head_mismatch")
         app = check.get("app")
         if not isinstance(app, dict) or app.get("slug") != "github-actions":
             raise WorkflowError("github_check_not_actions")

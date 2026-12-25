@@ -93,3 +93,15 @@ and verify active manifest and rollback consistency independently. This
 interface does not attest Git workspace writers, legacy runners, direct
 privileged writes, external pruning or detached work. It never grants
 backup admission or changes historical broker evidence.
+
+### Caller migration before rollout
+
+The repository workflow invokes the playbook directly for syntax only.
+The broker continues to call deploy.sh with zero arguments for staging.
+Direct staging still accepts --expected-sha. For publication replace any
+operator invocation of ansible-playbook against ansible/provider.yml with
+the supervised publish command above. Unsupervised publication intentionally
+fails before checkout or manifest writes. External schedulers and operator
+runbooks must be inventoried before deploying this revision. Ansible CI
+executes only the read-only owner verification task with a disposable HOME
+and checks rejection of standalone, wrong-revision and wrong-phase calls.

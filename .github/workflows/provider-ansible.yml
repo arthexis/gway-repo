@@ -15,3 +15,5 @@ jobs:
           python-version: '3.13'
       - run: python -m pip install ansible-core
       - run: ansible-playbook -i localhost, --syntax-check ansible/provider.yml
+      - name: Exercise publication preflight only in a disposable home
+        run: PYTHONPATH=src python tests/ci_publication_guard.py

@@ -30,6 +30,17 @@
           - repo_revision is defined
           - repo_revision is match('^[0-9a-f]{40}$')
         fail_msg: "Only an exact reviewed gway-001 SHA is admitted"
+    - name: Require enclosing publication owner before any checkout or manifest writes
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -IB
+          - "{{ playbook_dir }}/../src/gway_repo/release_guard.py"
+          - verify-publish
+          - "{{ repo_revision }}"
+      changed_when: false
+      check_mode: false
+      tags: always
     - name: Inspect immutable provider root and provider policy directory
       ansible.builtin.stat:
         path: "{{ item }}"
@@ -109,7 +120,7 @@
         argv:
           - /bin/bash
           - "{{ repo_checkout }}/deploy.sh"
-          - --expected-sha
+          - --held-sha
           - "{{ repo_revision }}"
       register: repo_stage
       changed_when: (repo_stage.stdout | from_json).state == 'staged'

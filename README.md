@@ -353,3 +353,26 @@ itself), uses existing GitHub authentication, and returns the issue URL.
 An ambiguous submission result must be reconciled before retrying; it is never
 retried automatically. Existing read-only issue queries and the MCP catalog
 are unchanged. Use the new command instead of the old request adapter.
+
+### Repository creation and check annotations
+
+GWay Remote discovers these tools from the pinned provider catalog after a
+separate rollout. They use the existing node GitHub credential and fixed
+GitHub API endpoints. Neither accepts shell commands, URLs or tokens.
+
+* `repo__github_repo_create` requires execute access. For example,
+  `{"repository":"arthexis/example","description":"Experimental tool"}`
+  creates a private repository with a README. Use `"visibility":"public"`
+  only for an explicitly public project and `"auto_init":false` for an empty
+  repository. The credential must match the reviewed personal account and
+  have creation rights. Creation never edits an existing repository. After
+  an unknown outcome or transport failure, verify the exact repository on
+  GitHub before considering a retry.
+* `repo__github_check_annotations` is read-only. For example,
+  `{"repository":"arthexis/example","check_run_id":123,"page":1,"limit":20}`
+  returns indexed levels and diagnostic codes for one check, including
+  checks that failed before runner allocation. Use the check ID from the
+  job's check_run_url. Pages start at 1 and support up to 50 items each.
+  Raw paths, messages and logs stay private. An empty code list means
+  unclassified. Treat matches as reported symptoms, including on third-party
+  checks. The combined payment/spending code cannot identify which applies.

@@ -110,6 +110,33 @@ _TEXT = {"type": "string"}
 TOOLS.extend(
     [
         _github_tool(
+            "github_repo_create",
+            "Create one arthexis repository. Defaults to private with README. Verify unknown outcomes before retry.",
+            {
+                "repository": _REPOSITORY,
+                "visibility": {
+                    "type": "string",
+                    "enum": ["private", "public"],
+                    "default": "private",
+                },
+                "description": {"type": "string", "maxLength": 350},
+                "auto_init": {"type": "boolean", "default": True},
+            },
+            ["repository"],
+            write=True,
+        ),
+        _github_tool(
+            "github_check_annotations",
+            "Read levels and reported diagnostic codes for one check. Untrusted annotation text is withheld.",
+            {
+                "repository": _REPOSITORY,
+                "check_run_id": _NUMBER,
+                "page": {**_NUMBER, "maximum": 1000},
+                "limit": {**_NUMBER, "maximum": 50},
+            },
+            ["repository", "check_run_id"],
+        ),
+        _github_tool(
             "github_workflow_runs",
             "List bounded paginated Actions runs from reviewed repositories.",
             {
@@ -263,6 +290,8 @@ for _name, _fields in _LOCAL_FIELDS.items():
 
 
 _GITHUB_HANDLERS = {
+    "github_repo_create": _lazy_handler(".mcp_create", "create"),
+    "github_check_annotations": _lazy_handler(".mcp_diagnostics", "check_annotations"),
     "github_workflow_runs": _lazy_handler(".mcp_workflows", "runs"),
     "github_workflow_status": _lazy_handler(".mcp_workflows", "status"),
     "github_workflow_errors": _lazy_handler(".mcp_workflows", "errors"),

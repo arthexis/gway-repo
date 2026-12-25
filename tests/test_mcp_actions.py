@@ -28,14 +28,18 @@ def run(run_id, status="completed", conclusion="success"):
 class GithubMcpMigrationTests(unittest.TestCase):
     def test_complete_tool_catalog_with_explicit_write_scope(self):
         tools = {t["name"]: t for t in mcp_stdio.TOOLS}
-        self.assertEqual(len(tools), 22)
+        self.assertEqual(len(tools), 24)
         self.assertEqual(
             {
                 name
                 for name, tool in tools.items()
                 if tool["annotations"]["readOnlyHint"] is False
             },
-            {"github_workflow_dispatch", "github_workflow_cancel"},
+            {
+                "github_workflow_dispatch",
+                "github_workflow_cancel",
+                "github_repo_create",
+            },
         )
         self.assertEqual(
             set(mcp_stdio._GITHUB_HANDLERS),

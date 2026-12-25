@@ -24,14 +24,18 @@ class McpStdioTests(unittest.TestCase):
         catalog = mcp_stdio.respond(
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
         )["result"]["tools"]
-        self.assertEqual(len(catalog), 22)
+        self.assertEqual(len(catalog), 24)
         self.assertTrue(
             {"map", "files", "symbols", "relations", "impact", "code"}
             <= {t["name"] for t in catalog}
         )
         self.assertEqual(
             {t["name"] for t in catalog if not t["annotations"]["readOnlyHint"]},
-            {"github_workflow_dispatch", "github_workflow_cancel"},
+            {
+                "github_workflow_dispatch",
+                "github_workflow_cancel",
+                "github_repo_create",
+            },
         )
         self.assertEqual(len({t["name"] for t in catalog}), len(catalog))
 

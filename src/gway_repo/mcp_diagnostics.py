@@ -234,3 +234,71 @@ def errors(args):
         "failures_truncated": len(failed) > len(selected),
         "logs_available": False,
     }
+
+
+def check_annotations(args):
+    """Return one bounded page without exposing arbitrary annotation content."""
+    if type(args) is not dict or set(args) - {
+        "repository",
+        "check_run_id",
+        "page",
+        "limit",
+    }:
+        raise ValueError("invalid_arguments")
+    repository = _allow(args.get("repository"))
+    check_id = _positive(args.get("check_run_id"), 10**18 - 1)
+    page = _positive(args.get("page", 1), 1000)
+    limit = _positive(args.get("limit", 20), 50)
+    path = f"check-runs/{check_id}"
+    check = _get(repository, path)
+    if (
+        type(check) is not dict
+        or type(check.get("id")) is not int
+        or check["id"] != check_id
+    ):
+        raise WorkflowError("github_check_identity_mismatch")
+    output = check.get("output")
+    count = output.get("annotations_count") if isinstance(output, dict) else None
+    if type(count) is not int or count < 0:
+        raise WorkflowError("github_invalid_response")
+    offset = (page - 1) * limit
+    expected = min(limit, max(0, count - offset))
+    items = (
+        _get(repository, path + "/annotations", {"per_page": limit, "page": page})
+        if expected
+        else []
+    )
+    if type(items) is not list or len(items) != expected:
+        raise WorkflowError("github_inconsistent_annotations")
+    annotations = []
+    for index, item in enumerate(items, offset + 1):
+        if type(item) is not dict or item.get("annotation_level") not in (
+            "failure",
+            "warning",
+            "notice",
+        ):
+            raise WorkflowError("github_invalid_response")
+        annotations.append(
+            {
+                "index": index,
+                "level": item["annotation_level"],
+                "reported_reason_codes": _matches(
+                    item.get("title"), item.get("message")
+                ),
+            }
+        )
+    app = check.get("app")
+    return {
+        "source": "github_live",
+        "repository": repository,
+        "check_run_id": check_id,
+        "github_actions": isinstance(app, dict) and app.get("slug") == "github-actions",
+        "annotations": annotations,
+        "text_withheld": True,
+        "pagination": {
+            "page": page,
+            "per_page": limit,
+            "total_count": count,
+            "has_more": offset + limit < count,
+        },
+    }

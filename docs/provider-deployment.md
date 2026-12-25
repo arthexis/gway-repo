@@ -44,3 +44,64 @@ still requires explicit operator-reviewed bootstrap and live verification.
 
 Only after read/write scope, GitHub operation parity, live health and rollback
 are verified may GWay Remote's old GitHub builtins be retired.
+
+## Release writer exclusion for Remote #1250 and #1251
+
+The installation user owns the release tree in this repository. Direct
+staging and the zero-argument broker entrypoint use the same Linux flock
+on the private, persistent `.deploy.lock` inside the provider root.
+The publication supervisor must be run from the reviewed checkout as the
+enrolled user, with the full reviewed revision:
+
+    /usr/bin/python3 -IB src/gway_repo/release_guard.py publish FULL_SHA
+
+This wraps Ansible from before checkout through manifest verification or
+rollback. The existing playbook still owns privileged manifest writes.
+Standalone playbook entry now requires proof of the enclosing publisher.
+Nested staging verifies a matching intent, ancestor PID, UID and kernel
+write lock on the same inode. Never skip the owner check, start partway
+through the play or invoke old checkouts concurrently. Review all external
+callers before rollout. A process with independent filesystem privileges
+can still write without cooperating.
+
+A writer fsyncs its exclusive intent before starting work. On interruption
+or error the intent remains, including when a child survives its parent.
+Do not infer success from an absent process, a release directory or the age
+of the intent. A stale intent blocks every new writer. Review the original
+owner operation, checkouts, builds, manifest, rollback, running children and
+publication state before any separate recovery. There is no automatic
+recovery, deletion, pruning command or authorization to clear evidence.
+There is currently no prune entrypoint in the repository. Any future one
+must use the same writer context with operation `prune` before selection,
+pin checks or deletion and keep it through durable completion.
+
+### Read-only operator observation
+
+    /usr/bin/python3 -IB src/gway_repo/release_guard.py inventory
+
+The reader requires the pre-existing lock. It creates no lock, directory
+or marker. It reports the pending operation, staging directory count and
+structurally complete release count without paths. A busy or unsafe tree
+returns a nonzero exit. Treat it as unavailable. A non-null pending field
+or nonzero staging count requires owner investigation.
+
+For continuous observation a trusted owner adapter must keep
+`inventory(root)` open and call its yielded sample function inside the
+context. A CLI snapshot expires immediately. A future Remote adapter must
+avoid double locking this inode, bind the reviewed owner and lock identity,
+and verify active manifest and rollback consistency independently. This
+interface does not attest Git workspace writers, legacy runners, direct
+privileged writes, external pruning or detached work. It never grants
+backup admission or changes historical broker evidence.
+
+### Caller migration before rollout
+
+The repository workflow invokes the playbook directly for syntax only.
+The broker continues to call deploy.sh with zero arguments for staging.
+Direct staging still accepts --expected-sha. For publication replace any
+operator invocation of ansible-playbook against ansible/provider.yml with
+the supervised publish command above. Unsupervised publication intentionally
+fails before checkout or manifest writes. External schedulers and operator
+runbooks must be inventoried before deploying this revision. Ansible CI
+executes only the read-only owner verification task with a disposable HOME
+and checks rejection of standalone, wrong-revision and wrong-phase calls.

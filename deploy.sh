@@ -18,7 +18,7 @@ if [[ $# == 0 ]]; then
         echo "broker runner requires an immutable SHA-named checkout" >&2
         exit 2
     fi
-elif [[ $# == 2 && "$1" == "--expected-sha" && "$2" =~ ^[0-9a-f]{40}$ ]]; then
+elif [[ $# == 2 && ( "$1" == "--expected-sha" || "$1" == "--held-sha" ) && "$2" =~ ^[0-9a-f]{40}$ ]]; then
     sha="$2"
 else
     echo "expected --expected-sha FULL_SHA or pinned broker checkout" >&2
@@ -30,11 +30,19 @@ if [[ "$(git -C "$checkout" rev-parse --show-toplevel)" != "$checkout" ||
     exit 2
 fi
 
+guard=src/gway_repo/release_guard.py
+if ! git -C "$checkout" show "$sha:$guard" | cmp -s - "$checkout/$guard"; then
+    echo "release guard differs from pinned checkout" >&2
+    exit 2
+fi
+if [[ "${1:-}" != "--held-sha" ]]; then
+    exec /usr/bin/python3 -IB "$checkout/$guard" stage "$sha"
+fi
+/usr/bin/python3 -IB "$checkout/$guard" verify-stage "$sha"
 releases="$root/releases"
 release="$releases/$sha"
-umask 022
+umask 077
 mkdir -p "$releases"
-chmod 0700 "$root" "$releases"
 
 verify() {
     /usr/bin/python3 - "$1" <<'PY'
@@ -86,5 +94,5 @@ git -C "$checkout" archive --format=tar "$sha" src/gway_repo |
     -o "$tmp/bin/gway-repo-mcp"
 chmod 0755 "$tmp/bin/gway-repo-mcp"
 verify "$tmp/bin/gway-repo-mcp"
-mv -- "$tmp" "$release"
+mv -T -- "$tmp" "$release"
 printf '{"schema":1,"state":"staged","revision":"%s"}\n' "$sha"

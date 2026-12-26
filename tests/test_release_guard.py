@@ -129,3 +129,109 @@ def test_malformed_marker_never_looks_idle(root):
     with guard.inventory(root) as sample, pytest.raises(ValueError):
         sample()
     assert marker.read_text() == "{}"
+
+
+def test_supervised_child_extends_flock_after_parent_exit(root):
+    # A pipe controls only this disposable subprocess. No host services.
+    import select
+
+    child = """import sys
+print("ready",flush=True)
+sys.stdin.readline()
+"""
+    code = """import os,sys,runpy,pathlib,subprocess
+guard=runpy.run_path(sys.argv[1])
+with guard["writer"](pathlib.Path(sys.argv[2]),'publish',sys.argv[3]) as check:
+ subprocess.Popen([sys.executable,'-IB','-c',sys.argv[4]],pass_fds=(check.descriptor,))
+ os._exit(19)
+"""
+    with subprocess.Popen(
+        [sys.executable, "-IB", "-c", code, str(HELPER), str(root), REV, child],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as p:
+        try:
+            assert p.wait(timeout=10) == 19
+            assert select.select([p.stdout], [], [], 10)[0]
+            assert p.stdout.readline() == b"ready\n"
+            with pytest.raises(BlockingIOError), guard.inventory(root):
+                pytest.fail()
+        finally:
+            p.stdin.close()
+        assert select.select([p.stdout], [], [], 10)[0]
+        assert p.stdout.read() == b""
+    with guard.inventory(root) as read:
+        assert read()["pending"] == "publish"
+
+
+@pytest.mark.parametrize(
+    "outcome", ["ok", "other", "duplicate", "rollback", "missing", "unsafe"]
+)
+def test_publication_requires_real_postcondition(root, monkeypatch, outcome):
+    executable = root / "releases" / REV / "bin/gway-repo-mcp"
+    for path in [root, root / "releases", root / "releases" / REV, executable.parent]:
+        path.mkdir(mode=0o700, parents=True)
+    executable.touch(mode=0o755)
+    # Simulate admin ownership only in the disposable manifest namespace.
+    from types import SimpleNamespace
+
+    def admin(info):
+        if info.st_ino in (
+            directory.stat().st_ino,
+            manifest.stat().st_ino if manifest.exists() else None,
+        ):
+            return SimpleNamespace(
+                **{
+                    k: 0 if k in ("st_uid", "st_gid") else getattr(info, k)
+                    for k in dir(info)
+                    if k.startswith("st_")
+                }
+            )
+        return info
+
+    original = Path.lstat
+    fstat = os.fstat
+    monkeypatch.setattr(
+        Path,
+        "lstat",
+        lambda p: admin(original(p)) if p in (manifest, directory) else original(p),
+    )
+    monkeypatch.setattr(os, "fstat", lambda fd: admin(fstat(fd)))
+    # Fixture root itself remains owned by the writer.
+    directory = root / "admin"
+    directory.mkdir(mode=0o755)
+    manifest = directory / "repo.json"
+    monkeypatch.setattr(guard, "MANIFEST", manifest)
+    data = json.dumps(guard._declaration(root, REV if outcome != "other" else "b" * 40))
+    if outcome == "duplicate":
+        data = '{"revision":"bad",' + data[1:]
+    if outcome != "missing":
+        manifest.write_text(data)
+        manifest.chmod(0o666 if outcome == "unsafe" else 0o644)
+
+    def run():
+        guard._supervise(
+            root,
+            "publish",
+            REV,
+            root,
+            [
+                sys.executable,
+                "-IB",
+                "-c",
+                "raise SystemExit(" + ("1" if outcome == "rollback" else "0") + ")",
+            ],
+        )
+
+    if outcome == "ok":
+        run()
+    else:
+        with pytest.raises((ValueError, OSError, subprocess.CalledProcessError)):
+            run()
+    assert (root / guard.PENDING).exists() == (outcome != "ok")
+
+
+def test_lost_open_description_cannot_settle(root):
+    with pytest.raises(ValueError), guard.writer(root, "publish", REV) as check:
+        guard.fcntl.flock(check.descriptor, guard.fcntl.LOCK_UN)
+    assert (root / guard.PENDING).exists()

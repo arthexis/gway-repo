@@ -147,6 +147,16 @@
       no_log: true
     - name: Publish only this provider manifest, with rollback on validation error
       block:
+        - name: Recheck publication supervisor before install
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/python3
+              - -IB
+              - "{{ playbook_dir }}/../src/gway_repo/release_guard.py"
+              - verify-publish
+              - "{{ repo_revision }}"
+          changed_when: false
+          check_mode: false
         - name: Install canonical pinned repo manifest
           become: true
           ansible.builtin.copy:
@@ -167,6 +177,33 @@
             that:
               - (repo_installed_manifest.content | b64decode | from_json) == repo_manifest
       rescue:
+        - name: Recheck publication supervisor before rollback
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/python3
+              - -IB
+              - "{{ playbook_dir }}/../src/gway_repo/release_guard.py"
+              - verify-publish
+              - "{{ repo_revision }}"
+          changed_when: false
+          check_mode: false
+        - name: Inspect failed publication without following links
+          become: true
+          ansible.builtin.stat:
+            path: "{{ repo_manifest_path }}"
+            follow: false
+            checksum_algorithm: sha256
+          register: repo_failed
+        - name: Refuse rollback of unknown or externally changed state
+          ansible.builtin.assert:
+            that:
+              - repo_manifest_written is succeeded
+              - repo_manifest_written is changed
+              - repo_failed.stat.isreg | default(false)
+              - repo_failed.stat.uid == 0 and repo_failed.stat.gid == 0
+              - repo_failed.stat.mode == '0644' and repo_failed.stat.nlink == 1
+              - repo_failed.stat.checksum == ((repo_manifest | to_nice_json) ~ "\n") | hash('sha256')
+              - not repo_existing.results[2].stat.exists or (repo_existing.results[2].stat.mode == '0644' and repo_existing.results[2].stat.gid == 0 and repo_existing.results[2].stat.nlink == 1)
         - name: Restore prior root-owned provider manifest
           become: true
           ansible.builtin.copy:
@@ -183,6 +220,19 @@
             path: "{{ repo_manifest_path }}"
             state: absent
           when: not (repo_existing.results[2].stat.exists | default(false))
+        - name: Verify rollback against protected prior bytes or absence
+          become: true
+          ansible.builtin.stat:
+            path: "{{ repo_manifest_path }}"
+            follow: false
+            checksum_algorithm: sha256
+          register: repo_restored
+        - name: Reject incomplete rollback
+          ansible.builtin.assert:
+            that:
+              - repo_restored.stat.exists == repo_existing.results[2].stat.exists
+              - not repo_restored.stat.exists or (repo_restored.stat.isreg and repo_restored.stat.uid == 0 and repo_restored.stat.gid == 0 and repo_restored.stat.mode == '0644' and repo_restored.stat.nlink == 1 and repo_restored.stat.checksum == (repo_previous_manifest.content | b64decode | hash('sha256')))
+          no_log: true
         - name: Stop before federated activation
           ansible.builtin.fail:
             msg: "Repo MCP manifest invalid; former configuration restored"

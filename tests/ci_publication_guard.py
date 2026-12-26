@@ -99,5 +99,68 @@ def main():
         assert not (root / "releases").exists()
 
 
+def rollback_checks():
+    """Run only the production assertions against synthetic stat facts."""
+    play = yaml.safe_load(Path("ansible/provider.yml").read_text())[0]
+    block = next(t for t in play["tasks"] if "rescue" in t)
+    checks = [t for t in block["rescue"] if "ansible.builtin.assert" in t]
+    assert len(checks) == 2 and all(
+        set(t) <= {"name", "ansible.builtin.assert", "no_log"} for t in checks
+    )
+    import hashlib
+
+    with tempfile.TemporaryDirectory() as td:
+        home = Path(td)
+        test = home / "checks.yml"
+        for changed, restored in [(False, True), (True, True), (False, False)]:
+            meta = {
+                "exists": True,
+                "isreg": True,
+                "mode": "0644",
+                "uid": 0,
+                "gid": 0,
+                "nlink": 1,
+            }
+            facts = {
+                "repo_manifest_written": {"changed": True},
+                "repo_manifest": {"schema": 1},
+                "repo_existing": {"results": [{}, {}, {"stat": {"exists": False}}]},
+                "repo_failed": {
+                    "stat": {
+                        **meta,
+                        "checksum": hashlib.sha256(
+                            b'{\n    "schema": 1\n}\n' if not changed else b"other"
+                        ).hexdigest(),
+                    }
+                },
+                "repo_restored": {"stat": {"exists": not restored}},
+            }
+            test.write_text(
+                json.dumps(
+                    [
+                        {
+                            "hosts": "localhost",
+                            "gather_facts": False,
+                            "vars": facts,
+                            "tasks": checks,
+                        }
+                    ]
+                )
+            )
+            p = subprocess.run(
+                ["ansible-playbook", "-i", "localhost,", str(test)],
+                check=False,
+                cwd=home,
+                env={"HOME": td, "PATH": os.environ["PATH"]},
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert p.returncode == (0 if restored and not changed else 2), (
+                p.stdout + p.stderr
+            )
+
+
 if __name__ == "__main__":
     main()
+    rollback_checks()

@@ -67,6 +67,8 @@ def _hold(root, *, create):
     flags = os.O_CREAT | os.O_RDWR if create else os.O_RDONLY
     fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     live = True
+    held = False
+    pid = os.getpid()
     try:
 
         def check():
@@ -76,9 +78,26 @@ def _hold(root, *, create):
                 and os.path.samestat(_private(path), os.fstat(fd))
             )
 
+            if held:
+                info = os.fstat(fd)
+                dev = f"{os.major(info.st_dev):02x}:{os.minor(info.st_dev):02x}:{info.st_ino}"
+                require(
+                    os.getpid() == pid
+                    and any(
+                        line.split()[2:]
+                        == ["FLOCK", "ADVISORY", "WRITE", str(pid), dev, "0", "EOF"]
+                        and line.startswith("lock:")
+                        for line in Path(f"/proc/self/fdinfo/{fd}")
+                        .read_text()
+                        .splitlines()
+                    )
+                )
+
         check()
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        held = True
         check()
+        check.descriptor = fd
         yield check
         check()
     finally:
@@ -209,6 +228,86 @@ def verify_enclosing(root, revision, operations):
     require(_stamp(_private(root / LOCK)) == _stamp(lock) and _pending(root) == row)
 
 
+MANIFEST = Path("/etc/gway-mcp-providers/repo.json")
+
+
+def _declaration(root, revision):
+    checkout = root / "checkouts" / revision
+    executable = str(root / "releases" / revision / "bin/gway-repo-mcp")
+    return {
+        "source_id": "repo",
+        "revision": revision,
+        "executable": executable,
+        "argv": [executable],
+        "deployment": {
+            "schema": 1,
+            "checkout": str(checkout),
+            "runner": str(checkout / "deploy.sh"),
+            "revision": revision,
+        },
+    }
+
+
+def _publication(root, revision):
+    # Verify the admin namespace independently of the installer's exit code.
+    path = MANIFEST
+    parent = path.parent.lstat()
+    require(
+        path.parent.resolve(strict=True) == path.parent
+        and stat.S_ISDIR(parent.st_mode)
+        and parent.st_uid == 0
+        and not parent.st_mode & 0o022
+    )
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        require(
+            stat.S_ISREG(info.st_mode)
+            and info.st_nlink == 1
+            and info.st_uid == info.st_gid == 0
+            and stat.S_IMODE(info.st_mode) == 0o644
+            and 0 < info.st_size <= 16384
+        )
+        data = stream.read(16385)
+        require(len(data) == info.st_size)
+
+        def unique(pairs):
+            result = dict(pairs)
+            require(len(result) == len(pairs))
+            return result
+
+        value = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+        require(
+            json.dumps(value, sort_keys=True)
+            == json.dumps(_declaration(root, revision), sort_keys=True)
+        )
+        os.fsync(fd)
+        _sync(path.parent)
+        require(
+            _stamp(info) == _stamp(path.lstat()) == _stamp(os.fstat(fd))
+            and _stamp(parent) == _stamp(path.parent.lstat())
+        )
+
+
+def _supervise(root, action, revision, checkout, command):
+    with writer(root, action, revision) as check:
+        # Keep the same open description through the immediate child. Further
+        # descendants (including sudo) may close it, so retain durable intent.
+        result = subprocess.run(
+            command,
+            check=True,
+            cwd=checkout,
+            pass_fds=(check.descriptor,),
+            stdout=subprocess.PIPE if action == "stage" else None,
+        )
+        check()
+        _directory(root / "releases" / revision)
+        _sync(root / "releases")
+        if action == "publish":
+            _publication(root, revision)
+        return result
+
+
 def main(args):
     root = Path.home() / ".local/share/gway-repo"
     require(os.geteuid() != 0)
@@ -241,15 +340,7 @@ def main(args):
             "-e",
             "repo_revision=" + revision,
         ]
-    with writer(root, action, revision):
-        result = subprocess.run(
-            command,
-            check=True,
-            cwd=checkout,
-            stdout=subprocess.PIPE if action == "stage" else None,
-        )
-        if action == "stage":
-            _sync(root / "releases")
+    result = _supervise(root, action, revision, checkout, command)
     if action == "stage":
         sys.stdout.buffer.write(result.stdout)
 

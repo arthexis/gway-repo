@@ -203,19 +203,19 @@ def _record(root, operation, targets, intent=None):
         if tail.get("seq", 0) != seq - 1 or (intent and intent != previous):
             raise ValueError("release sequence changed")
         lock = (root / ".deploy.lock").lstat()
-        event = dict(
-            generation=generation,
-            seq=seq,
-            previous=previous,
-            kind="returned" if intent else "intent",
-            resource=root.name,
-            operation=operation,
-            targets=targets,
-            uid=os.geteuid(),
-            node=os.uname().nodename,
-            lock=[lock.st_dev, lock.st_ino],
-            boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
-        )
+        event = {
+            "generation": generation,
+            "seq": seq,
+            "previous": previous,
+            "kind": "returned" if intent else "intent",
+            "resource": root.name,
+            "operation": operation,
+            "targets": targets,
+            "uid": os.geteuid(),
+            "node": os.uname().nodename,
+            "lock": [lock.st_dev, lock.st_ino],
+            "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+        }
         data = json.dumps(event, sort_keys=True, separators=(",", ":")).encode() + b"\n"
         # Reserve space for the matching return before any mutation.
         space = len(data) if intent else 2 * len(data) + 16

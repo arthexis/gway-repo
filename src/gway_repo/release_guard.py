@@ -173,6 +173,63 @@ def inventory(root):
         yield sample
 
 
+def _record(root, operation, targets, intent=None):
+    """Record local facts only. A sealed independent checkpoint is still required."""
+    import hashlib
+    import stat
+
+    path = root / ".release-events-v1"
+    flags = os.O_APPEND | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    if intent is None:
+        flags |= os.O_CREAT
+    with os.fdopen(os.open(path, flags, 0o600), "r+b", buffering=0) as stream:
+        info = os.fstat(stream.fileno())
+        if not (
+            stat.S_ISREG(info.st_mode)
+            and info.st_uid == os.geteuid()
+            and stat.S_IMODE(info.st_mode) == 0o600
+            and info.st_nlink == 1
+            and os.path.samestat(info, path.lstat())
+            and info.st_size <= 4194304
+        ):
+            raise ValueError("unsafe release sequence")
+        raw = stream.read(4194305)
+        if len(raw) != info.st_size or (raw and not raw.endswith(b"\n")):
+            raise ValueError("torn release sequence")
+        seq = raw.count(b"\n") + 1
+        tail = json.loads(raw[:-1].rsplit(b"\n", 1)[-1]) if raw else {}
+        generation = tail["generation"] if raw else os.urandom(32).hex()
+        previous = hashlib.sha256(raw).hexdigest()
+        if tail.get("seq", 0) != seq - 1 or (intent and intent != previous):
+            raise ValueError("release sequence changed")
+        lock = (root / ".deploy.lock").lstat()
+        event = dict(
+            generation=generation,
+            seq=seq,
+            previous=previous,
+            kind="returned" if intent else "intent",
+            resource=root.name,
+            operation=operation,
+            targets=targets,
+            uid=os.geteuid(),
+            node=os.uname().nodename,
+            lock=[lock.st_dev, lock.st_ino],
+            boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+        )
+        data = json.dumps(event, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+        # Reserve space for the matching return before any mutation.
+        space = len(data) if intent else 2 * len(data) + 16
+        if seq > (8192 if intent else 8191) or len(raw) + space > 4194304:
+            raise ValueError("release checkpoint required")
+        if stream.write(data) != len(data):
+            raise OSError("incomplete release event")
+        os.fsync(stream.fileno())
+        if not os.path.samestat(info, path.lstat()):
+            raise ValueError("release sequence replaced")
+        _sync(root)
+        return hashlib.sha256(raw + data).hexdigest()
+
+
 @contextmanager
 def writer(root, operation, revision):
     """Every failed operation leaves its intent for independent review."""
@@ -192,9 +249,11 @@ def writer(root, operation, revision):
         _sync(root)
         check()
         require(_pending(root) == row)
+        intent = _record(root, operation, [revision])
         yield check
         check()
         require(not _scan(root)["staging"] and _pending(root) == row)
+        _record(root, operation, [revision], intent)
         marker.unlink()
         _sync(root)
 

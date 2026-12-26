@@ -235,3 +235,20 @@ def test_lost_open_description_cannot_settle(root):
     with pytest.raises(ValueError), guard.writer(root, "publish", REV) as check:
         guard.fcntl.flock(check.descriptor, guard.fcntl.LOCK_UN)
     assert (root / guard.PENDING).exists()
+
+
+def test_writer_history_and_torn_tail(root):
+    log = root / ".release-events-v1"
+    with guard.writer(root, "stage", REV):
+        assert json.loads(log.read_bytes())["kind"] == "intent"
+    previous = log.read_bytes()
+    with guard.writer(root, "publish", REV):
+        pass
+    assert log.read_bytes().startswith(previous)
+    rows = list(map(json.loads, log.read_bytes().splitlines()))
+    assert [r["seq"] for r in rows] == [1, 2, 3, 4]
+    assert [r["kind"] for r in rows] == ["intent", "returned"] * 2
+    with log.open("ab") as stream:
+        stream.write(b"{")
+    with pytest.raises(ValueError), guard.writer(root, "stage", REV):
+        pytest.fail()

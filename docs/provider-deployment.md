@@ -105,3 +105,27 @@ fails before checkout or manifest writes. External schedulers and operator
 runbooks must be inventoried before deploying this revision. Ansible CI
 executes only the read-only owner verification task with a disposable HOME
 and checks rejection of standalone, wrong-revision and wrong-phase calls.
+
+### Owner observation under the publication lock
+
+The source-only `release_observation.observe` context wraps `inventory`
+once. The owner supervisor must authenticate the imported code, service UID,
+HOME, per-boot lock device and inode, active revision, exact manifest and
+runner digests and the mapping of all retained revisions to reviewed launcher
+digests independently. Never derive those approvals by reading the tree
+during the check. Use a fresh 64-character lowercase hexadecimal challenge
+for each read. The monotonic deadline is at most 30 seconds. Enforce an
+independent process timeout. Reject the entire series on any exception,
+including exit. Do not acquire this same lock through a second adapter.
+
+The observer checks the existing owner lock, kernel holder, pending intent,
+staging, protected manifest and the current publication layout. A mismatched
+runner pin, legacy layout, missing or additional release requires review.
+It never runs the launcher, reads credentials, writes a marker or invokes
+recovery. No broker entrypoint imports it.
+
+The launcher is only one file. Full package integrity, retained rollback
+intent, direct Git workspace writers, uncoordinated Ansible, registry
+publication, process supervision and detached effects remain independent
+requirements. The observation is local to the holding process. It is not
+an authenticated cross-process receipt or permission for a backup.

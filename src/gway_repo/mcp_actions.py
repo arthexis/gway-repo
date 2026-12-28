@@ -190,19 +190,40 @@ def workflow_dispatch(args):
         )
     ):
         raise ValueError("invalid_inputs")
-    _post(
-        repository,
-        "workflows/" + str(workflow_id) + "/dispatches",
-        {"ref": ref, "inputs": inputs},
-        204,
-    )
-    return {
+    receipt = {
         "source": "github_live",
         "repository": repository,
         "workflow_id": workflow_id,
         "ref": ref,
-        "accepted": True,
         "execution_verified": False,
+    }
+    try:
+        _post(
+            repository,
+            "workflows/" + str(workflow_id) + "/dispatches",
+            {"ref": ref, "inputs": inputs},
+            204,
+        )
+    except WorkflowError as exc:
+        # Never echo headers, response bodies, exception text or inputs.
+        known = {
+            "github_not_configured": "not_submitted",
+            **{
+                "github_http_" + str(code): "rejected"
+                for code in (401, 403, 404, 409, 422, 429)
+            },
+        }
+        outcome = known.get(str(exc), "unknown")
+        return {
+            **receipt,
+            "accepted": None if outcome == "unknown" else False,
+            "outcome": outcome,
+            "error": str(exc) if outcome != "unknown" else "github_result_unknown",
+            "retry_automatically": False,
+        }
+    return {
+        **receipt,
+        "accepted": True,
         "note": "Accepted by GitHub; check runs for the resulting workflow execution",
     }
 

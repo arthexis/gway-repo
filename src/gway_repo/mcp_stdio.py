@@ -420,6 +420,8 @@ def respond(request):
         except (RuntimeError, OSError, TypeError, LookupError):
             return _error(request_id, -32000, "Repository operation unavailable")
         result = {"content": [{"type": "text", "text": payload}]}
+        if name == "github_workflow_dispatch" and data.get("accepted") is not True:
+            result["isError"] = True
     else:
         return _error(request_id, -32601, "Method not found")
     return {"jsonrpc": "2.0", "id": request_id, "result": result}

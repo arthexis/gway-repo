@@ -294,6 +294,16 @@ The Actions and repository-control adapters are now staged in a separate migrati
 verified and an operator-approved rollback is available.**
 
 
+### Read-only workflow query errors
+
+`repo__github_workflow_runs` accepts a page size of 1–20 (default 10)
+and pages 1–50. Use the advertised filters and pagination metadata; a bounded
+page is not evidence that no other runs exist. Invalid input and known GitHub
+API failures return MCP tool errors (`isError: true`) with fixed reason codes
+such as `invalid_number`, `repository_not_allowed` or `github_http_403`.
+They never return a successful empty list, expose upstream response bodies or
+retry automatically. Workflow dispatch and cancellation semantics are unchanged.
+
 ### Diagnose workflow failures without build logs
 
 `repo__github_workflow_errors` accepts a repository, workflow run ID, optional

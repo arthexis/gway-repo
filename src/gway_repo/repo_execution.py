@@ -196,7 +196,19 @@ def _execute(
                 return stop("rejected", str(exc))
             return _unknown(args)
         returned = state(repo, result)
+        if local:
+            if (
+                returned["id"] != args["expected_id"]
+                or returned["description"] != args["description"]
+                or returned["visibility"] != before["visibility"]
+                or not returned["admin"]
+                or returned["archived"]
+            ):
+                return _unknown(args)
+            receipts.acknowledge(key, returned["id"], returned["state_version"])
         after = read(token, repo)
+        if local and after != returned:
+            return _unknown(args)
         if returned["id"] != after["id"] or (before and after["id"] != before["id"]):
             return _unknown(args)
         if action == "update":
@@ -211,7 +223,10 @@ def _execute(
         if action == "create" and not initialized(token, repo, values["auto_init"]):
             return _unknown(args)
         status = "created" if action == "create" else "updated"
-        receipts.finish(request, status, after["id"])
+        if local:
+            receipts.resolve(key, after["id"], after["state_version"], status)
+        else:
+            receipts.finish(request, status, after["id"])
         return _outcome(args, status, None, changed=True, before=before, after=after)
     except (RuntimeError, OSError, ValueError, TypeError, LookupError, sqlite3.Error):
         # Preserve the pending row even when response validation or persistence fails.

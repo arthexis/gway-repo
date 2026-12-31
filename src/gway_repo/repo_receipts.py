@@ -128,6 +128,8 @@ class Receipts:
                 (request_id,),
             ).fetchone()
             if row:
+                if row[0] == target and row[2] == "pending":
+                    return "pending", None
                 return (
                     row[2:] if row[:2] == (target, fingerprint) else ("conflict", None)
                 )
@@ -153,3 +155,68 @@ class Receipts:
                 != 1
             ):
                 raise RuntimeError("receipt_conflict")
+
+    @contextmanager
+    def writer(self):
+        """Serialize live local submission and reconciliation, including readback."""
+        import fcntl
+
+        fd = os.open(self.path.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(fd)
+
+    def acknowledge(self, key, repo_id, version):
+        fingerprint = key[2]
+        marker = f"ack1:{fingerprint}:{version}"
+        with self._transaction() as db:
+            if (
+                db.execute(
+                    """UPDATE receipts SET fingerprint=?,repo_id=?
+              WHERE request_id=? AND target=? AND fingerprint=? AND status='pending'
+              AND repo_id IS NULL""",
+                    (marker, repo_id, *key),
+                ).rowcount
+                != 1
+            ):
+                raise sqlite3.DatabaseError("reservation_changed")
+
+    def resolve(self, key, repo_id, version, status):
+        """Compare and swap only the exact acknowledged pending operation."""
+        request, target, fingerprint = key
+        marker = f"ack1:{fingerprint}:{version}"
+        with self._transaction() as db:
+            if (
+                db.execute(
+                    """UPDATE receipts SET status=?,fingerprint=?
+                WHERE request_id=? AND target=? AND fingerprint=? AND repo_id=?
+                AND status='pending' AND
+                (SELECT COUNT(*) FROM receipts WHERE target=? AND status='pending')=1""",
+                    (status, fingerprint, request, target, marker, repo_id, target),
+                ).rowcount
+                != 1
+            ):
+                raise sqlite3.DatabaseError("acknowledgement_changed")
+
+    def acknowledged(self, key):
+        request, target, fingerprint = key
+        with self._reader() as db:
+            rows = db.execute(
+                """SELECT request_id,fingerprint,repo_id FROM receipts
+               WHERE target=? AND status='pending' LIMIT 2""",
+                (target,),
+            ).fetchall()
+        if len(rows) != 1 or rows[0][0] != request:
+            return None
+        _, marker, repo_id = rows[0]
+        prefix = f"ack1:{fingerprint}:"
+        if (
+            type(marker) != str
+            or not marker.startswith(prefix)
+            or type(repo_id) != int
+            or repo_id <= 0
+        ):
+            return None
+        return repo_id, marker[len(prefix) :]

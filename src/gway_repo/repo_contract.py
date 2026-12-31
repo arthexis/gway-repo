@@ -42,6 +42,7 @@ SCHEMAS = {
 }
 CLI_SCHEMAS = {
     **SCHEMAS,
+    "reconcile": SCHEMAS["update"],
     "receipt": {"repository": TARGET, "request_id": EXECUTION["request_id"]},
 }
 

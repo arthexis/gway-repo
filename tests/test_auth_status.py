@@ -241,3 +241,34 @@ def test_omitted_mcp_arguments(offline):
         }
     )
     assert json.loads(reply["result"]["content"][0]["text"]) == result()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "github_workflow_runs",
+        "github_workflow_dispatch",
+        "github_workflow_cancel",
+        "github_repo_create",
+    ],
+)
+@pytest.mark.parametrize("fields", [{}, {"arguments": None}], ids=["omitted", "null"])
+def test_missing_arguments_do_not_dispatch(monkeypatch, name, fields):
+    invoke = Mock()
+    monkeypatch.setattr(mcp_stdio, "_invoke", invoke)
+    reply = mcp_stdio.respond(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, **fields},
+        }
+    )
+    invoke.assert_not_called()
+    if name == "github_workflow_runs":
+        assert reply["result"]["isError"] is True
+        assert json.loads(reply["result"]["content"][0]["text"]) == {
+            "error": "invalid_arguments"
+        }
+    else:
+        assert reply["error"]["code"] == -32602

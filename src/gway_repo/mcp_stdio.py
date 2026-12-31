@@ -496,10 +496,14 @@ def respond(request):
         result = {"tools": TOOLS}
     elif method == "tools/call":
         name = params.get("name")
-        arguments = params.get("arguments", {})
+        arguments = params.get(
+            "arguments", {} if name == "github_auth_status" else None
+        )
         if name not in {tool["name"] for tool in TOOLS}:
             return _error(request_id, -32601, "Unknown tool")
         try:
+            if arguments is None:
+                raise ValueError("invalid_arguments")
             data = _invoke(name, arguments)
             payload = json.dumps(data, sort_keys=True, allow_nan=False)
             if len(payload.encode("utf-8")) > MAX_LINE // 2:

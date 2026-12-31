@@ -167,14 +167,16 @@ def _execute(
         desired = snapshot["proposed"]
         if before and all(before[k] == v for k, v in desired.items()):
             return stop("unchanged", None, after=before)
-        if not still_admitted():
-            return stop("denied", "admission_expired")
         if action == "visibility":
-            if admission.consume_approval(args["plan_digest"], request) is not True:
-                return stop("denied", "transition_approval_required")
-            # Approval may block while a grant is revoked or the plan expires.
             if not still_admitted():
                 return stop("denied", "admission_expired")
+            if admission.consume_approval(args["plan_digest"], request) is not True:
+                return stop("denied", "transition_approval_required")
+        # Approval and GitHub reads can block. Require the exact committed
+        # reservation and fresh authority immediately before submission.
+        receipts.verify_pending(*key)
+        if not still_admitted():
+            return stop("denied", "admission_expired")
     except WorkflowError:
         receipts.finish(request, "rejected")
         raise

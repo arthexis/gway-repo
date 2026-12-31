@@ -6,6 +6,33 @@ import stat
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+# The only supported on-disk layout. Never migrate or repair during admission.
+_SCHEMA = """CREATE TABLE receipts (
+    request_id TEXT PRIMARY KEY, target TEXT NOT NULL,
+    fingerprint TEXT NOT NULL, status TEXT NOT NULL, repo_id INTEGER
+)"""
+
+
+def _validate_schema(db):
+    # SQLite preserves the table definition (including constraints/collations)
+    # and drops IF NOT EXISTS. Reject all additional objects, including triggers.
+    objects = db.execute(
+        "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY type,name LIMIT 3"
+    ).fetchall()
+    if (
+        db.execute("PRAGMA user_version").fetchone() != (0,)
+        or db.execute("PRAGMA application_id").fetchone() != (0,)
+        or len(objects) != 2
+        or objects[0] != ("index", "sqlite_autoindex_receipts_1", "receipts", None)
+        or objects[1][:3] != ("table", "receipts", "receipts")
+        or (objects[1][3] or "").split() != _SCHEMA.split()
+        or db.execute("PRAGMA index_list(receipts)").fetchall()
+        != [(0, "sqlite_autoindex_receipts_1", 1, "pk", 0)]
+        or db.execute("PRAGMA index_info(sqlite_autoindex_receipts_1)").fetchall()
+        != [(0, 0, "request_id")]
+    ):
+        raise sqlite3.DatabaseError("unsupported_receipt_schema")
+
 
 class Receipts:
     """A pending row survives process loss and blocks all new keys for the target."""
@@ -33,7 +60,8 @@ class Receipts:
         ):
             raise PermissionError("unsafe_receipt_directory")
         self.path = directory / "receipts.sqlite3"
-        if not existing and not self.path.exists():
+        initialize = not existing and not self.path.exists()
+        if initialize:
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             os.close(fd)
         meta = self.path.lstat()
@@ -44,25 +72,24 @@ class Receipts:
             or meta.st_mode & 0o077
         ):
             raise PermissionError("unsafe_receipt_file")
-        if existing:
-            with self._reader() as db:
-                db.execute(
-                    "SELECT request_id,target,fingerprint,status,repo_id FROM receipts LIMIT 0"
-                )
-            return
-        with self._transaction() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS receipts (
-                request_id TEXT PRIMARY KEY, target TEXT NOT NULL,
-                fingerprint TEXT NOT NULL, status TEXT NOT NULL, repo_id INTEGER
-            )""")
-
-    def _reader(self):
-        return closing(
-            sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=3)
-        )
+        if initialize:
+            with self._transaction(initialize=True):
+                pass
+        else:
+            with self._reader():
+                pass
 
     @contextmanager
-    def _transaction(self):
+    def _reader(self):
+        with closing(
+            sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True, timeout=3)
+        ) as db:
+            db.execute("BEGIN")
+            _validate_schema(db)
+            yield db
+
+    @contextmanager
+    def _transaction(self, *, initialize=False):
         with (
             closing(
                 sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=3)
@@ -71,7 +98,21 @@ class Receipts:
         ):
             db.execute("PRAGMA synchronous=FULL")
             db.execute("BEGIN IMMEDIATE")
+            if initialize:
+                db.execute(_SCHEMA)
+            _validate_schema(db)
             yield db
+
+    def verify_pending(self, request_id, target, fingerprint):
+        """Read back the committed reservation on a separate connection."""
+        with self._reader() as db:
+            rows = db.execute(
+                "SELECT request_id,target,fingerprint,status,repo_id FROM receipts "
+                "WHERE request_id=? OR (target=? AND status='pending') LIMIT 2",
+                (request_id, target),
+            ).fetchall()
+            if rows != [(request_id, target, fingerprint, "pending", None)]:
+                raise sqlite3.DatabaseError("receipt_reservation_mismatch")
 
     def status(self, request_id, target):
         with self._reader() as db:
@@ -96,7 +137,8 @@ class Receipts:
                 return "pending", None
             if reserve:
                 db.execute(
-                    "INSERT INTO receipts VALUES (?,?,?,'pending',NULL)",
+                    "INSERT INTO receipts (request_id,target,fingerprint,status,repo_id) "
+                    "VALUES (?,?,?,'pending',NULL)",
                     (request_id, target, fingerprint),
                 )
             return "new", None

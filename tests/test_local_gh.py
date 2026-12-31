@@ -3,8 +3,10 @@
 import io
 import json
 import os
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
@@ -207,6 +209,13 @@ def test_ambiguous_submission_blocks_all_keys(local):
         result = cli("update", **dict(args, request_id=key))
         assert result["status"] == "unknown" and result["verify_before_retry"]
         assert result["changed"] is None and "fixture-only" not in str(result)
+    fingerprint = repo_admin.digest([local_gh.binding(), "update", args])
+    with closing(sqlite3.connect(local.directory / "receipts.sqlite3")) as db:
+        assert db.execute(
+            "SELECT request_id,target,fingerprint,status,repo_id FROM receipts"
+        ).fetchall() == [
+            (args["request_id"], REPO.lower(), fingerprint, "pending", None)
+        ]
     assert (
         cli("receipt", repository=REPO, request_id=args["request_id"])["status"]
         == "unknown"
@@ -345,3 +354,79 @@ def test_receipt_loss_does_not_bootstrap(local):
     assert cli("update", **args)["status"] == "unavailable"
     assert not path.exists()
     assert len(local.writes) == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "swapped",
+        "missing_pk",
+        "nullable",
+        "collation",
+        "extra_index",
+        "trigger",
+        "version",
+    ],
+)
+def test_unknown_receipt_schema_never_reserves_or_submits(local, change):
+    args = planned(local)
+    local.outcome = TimeoutError("fixture-only")
+    local.directory.mkdir(mode=0o700)
+    path = local.directory / "receipts.sqlite3"
+    path.touch(mode=0o600)
+    ddl = """CREATE TABLE receipts (
+        request_id TEXT PRIMARY KEY, target TEXT NOT NULL,
+        fingerprint TEXT NOT NULL, status TEXT NOT NULL, repo_id INTEGER
+    )"""
+    if change == "swapped":
+        ddl = (
+            ddl.replace("target", "temp")
+            .replace("fingerprint", "target")
+            .replace("temp", "fingerprint")
+        )
+    elif change == "missing_pk":
+        ddl = ddl.replace(" PRIMARY KEY", "")
+    elif change == "nullable":
+        ddl = ddl.replace("target TEXT NOT NULL", "target TEXT")
+    elif change == "collation":
+        ddl = ddl.replace(" TEXT PRIMARY", " TEXT COLLATE NOCASE PRIMARY")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute(ddl)
+        if change == "extra_index":
+            db.execute("CREATE UNIQUE INDEX unexpected ON receipts(target)")
+        elif change == "trigger":
+            db.execute(
+                "CREATE TRIGGER unexpected AFTER INSERT ON receipts BEGIN DELETE FROM receipts; END"
+            )
+        elif change == "version":
+            db.execute("PRAGMA user_version=2")
+    result = cli("update", **args)
+    assert not local.writes
+    assert result["status"] == "unavailable"
+    local.confirm.assert_not_called()
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT count(*) FROM receipts").fetchone() == (0,)
+
+
+@pytest.mark.parametrize(
+    "change", ["fingerprint", "target", "status", "repo_id", "missing"]
+)
+def test_submit_requires_exact_committed_reservation(local, monkeypatch, change):
+    from gway_repo import repo_execution
+
+    args = planned(local)
+    read = repo_execution.read
+
+    def interfere(*params):
+        snapshot = read(*params)
+        with closing(sqlite3.connect(local.directory / "receipts.sqlite3")) as db, db:
+            if change == "missing":
+                db.execute("DELETE FROM receipts")
+            else:
+                db.execute(f"UPDATE receipts SET {change}=?", ("changed",))
+        return snapshot
+
+    monkeypatch.setattr(repo_execution, "read", interfere)
+    result = cli("update", **args)
+    assert not local.writes
+    assert result["status"] == "unavailable"

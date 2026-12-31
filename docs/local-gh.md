@@ -73,8 +73,11 @@ manual reconciliation. A matching description alone does not establish
 which writer made the change. There is deliberately no automatic unlock,
 retry or rollback. Never delete a pending record to retry.
 
-A missing database in an existing directory or an unsafe ledger fails
-closed. Keep the whole directory intact. Losing or restoring the entire
+The ledger only accepts the original table layout and primary key. Unknown
+schema versions, extra indexes, triggers or altered columns stop admission.
+The executor verifies the exact committed pending row on a fresh connection
+before submission. It never migrates an existing database. A missing
+database in an existing directory or an unsafe ledger fails closed. Keep the whole directory intact. Losing or restoring the entire
 directory cannot be distinguished reliably from first use. Local SQLite
 coordinates writers sharing that ledger only. It cannot exclude another
 user, another host, a direct GitHub edit or a concurrent rename between GET

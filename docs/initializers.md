@@ -125,22 +125,45 @@ import subprocess
 import time
 
 target = {"repository": "example/demo", "id": 12, "branch": "main", "head": None}
-request = {"target": target, "initializers": ["ansibler@consumer-v1"],
-           "profile": "python-service", "provider": "demo"}
-snapshot = {**target, "origin": "existing", "visibility": "private", "files": {},
-            "permissions": ["contents:read", "administration:read", "contents:write"],
-            "prerequisites": ["posix"]}
+request = {
+    "target": target,
+    "initializers": ["ansibler@consumer-v1"],
+    "profile": "python-service",
+    "provider": "demo",
+}
+snapshot = {
+    **target,
+    "origin": "existing",
+    "visibility": "private",
+    "files": {},
+    "permissions": ["contents:read", "administration:read", "contents:write"],
+    "prerequisites": ["posix"],
+}
+
 
 def observe():
-    return {"observed_at": int(time.time()), "complete": True,
-            "snapshot": snapshot, "policies": []}
+    return {
+        "observed_at": int(time.time()),
+        "complete": True,
+        "snapshot": snapshot,
+        "policies": [],
+    }
+
 
 def preview(**extra):
-    data = {"schema": "initializer-observation/v1", "request": request,
-            "reads": [observe(), observe()], **extra}
+    data = {
+        "schema": "initializer-observation/v1",
+        "request": request,
+        "reads": [observe(), observe()],
+        **extra,
+    }
     spec = base64.b64encode(json.dumps(data).encode()).decode()
-    return json.loads(subprocess.check_output(
-        ["gway", "repo", "preview-initializers", "--specification", spec, "-j"]))
+    return json.loads(
+        subprocess.check_output(
+            ["gway", "repo", "preview-initializers", "--specification", spec, "-j"]
+        )
+    )
+
 
 first = preview()
 assert preview(previous=first["receipt"]) == first

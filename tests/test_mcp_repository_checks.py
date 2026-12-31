@@ -2,7 +2,6 @@
 
 import json
 from unittest.mock import MagicMock, patch
-from urllib.error import HTTPError
 
 import pytest
 
@@ -25,38 +24,32 @@ def response(status, data):
     return result
 
 
-@pytest.mark.parametrize(
-    "options,private",
-    [({}, True), ({"visibility": "public", "auto_init": False}, False)],
-)
-def test_create_exact_target(options, private):
-    with (
-        patch.object(mcp_create, "github_token", return_value="secret"),
-        patch.object(mcp_create, "build_opener") as builder,
-    ):
+@pytest.mark.parametrize("init", [True, False])
+def test_create_exact_target(init):
+    with patch.object(mcp_create, "build_opener") as builder:
         send = builder.return_value.open
-        send.side_effect = [
-            response(200, USER),
-            response(
-                201,
-                {"id": 77, "full_name": REPO, "private": private, "ignored": "secret"},
-            ),
-        ]
-        result = invoke("github_repo_create", {"repository": REPO, **options})
-        assert result["status"] == "created"
-        assert "secret" not in str(result)
-        first, second = send.call_args_list
-        assert first.args[0].full_url == "https://api.github.com/user"
-        post = second.args[0]
+        send.return_value = response(201, {"id": 77})
+        mcp_create.submit(
+            "secret",
+            {
+                "action": "create",
+                "repository": REPO,
+                "visibility": "private",
+                "description": "",
+                "auto_init": init,
+            },
+        )
+        send.assert_called_once()
+        post = send.call_args.args[0]
         assert post.full_url == "https://api.github.com/user/repos"
         assert post.get_method() == "POST"
         assert json.loads(post.data) == {
             "name": "sample",
-            "private": private,
-            "auto_init": options.get("auto_init", True),
+            "private": True,
+            "auto_init": init,
             "description": "",
         }
-        assert second.kwargs["timeout"] == 10
+        assert send.call_args.kwargs["timeout"] == 10
 
 
 @pytest.mark.parametrize(
@@ -66,42 +59,47 @@ def test_create_exact_target(options, private):
         {"repository": "arthexis/.."},
         {"repository": "arthexis/a/b"},
         {"visibility": "internal"},
+        {"visibility": "public"},
         {"description": "bad\nline"},
         {"auto_init": 1},
         {"token": "secret"},
     ],
 )
 def test_bad_args_before_auth(change):
-    with patch.object(mcp_create, "github_token") as token, pytest.raises(ValueError):
-        invoke("github_repo_create", {"repository": REPO, **change})
+    with patch("gway_repo.repo_admin._credential") as token:
+        result = invoke(
+            "github_repo_preview",
+            {
+                "repository": REPO,
+                "action": "create",
+                "expected_state": "absent",
+                "visibility": "private",
+                **change,
+            },
+        )
+        assert result["reason_code"] == "repo.invalid_arguments"
     token.assert_not_called()
 
 
 def test_wrong_account_never_posts():
     with (
-        patch.object(mcp_create, "github_token", return_value="token"),
-        patch.object(
-            mcp_create, "_account_api", return_value={**USER, "id": 42}
-        ) as api,
-        pytest.raises(WorkflowError, match="owner_mismatch"),
-    ):
-        invoke("github_repo_create", {"repository": REPO})
-    api.assert_called_once_with("token")
-
-
-@pytest.mark.parametrize(
-    "failure",
-    [TimeoutError(), response(201, {}), HTTPError("url", 307, "private", {}, None)],
-)
-def test_unknown_create_outcome_never_retries(failure):
-    with (
-        patch.object(mcp_create, "github_token", return_value="token"),
+        patch("gway_repo.repo_admin._credential", return_value=("gh", "token")),
         patch.object(mcp_create, "build_opener") as builder,
     ):
-        builder.return_value.open.side_effect = [response(200, USER), failure]
-        result = invoke("github_repo_create", {"repository": REPO})
-        assert result["status"] == "unknown" and result["verify_before_retry"]
-        assert builder.return_value.open.call_count == 2
+        send = builder.return_value.open
+        send.return_value = response(200, {**USER, "id": 42})
+        result = invoke(
+            "github_repo_preview",
+            {
+                "repository": REPO,
+                "action": "create",
+                "expected_state": "absent",
+                "visibility": "private",
+            },
+        )
+        assert result["reason_code"] == "repo.github_owner_mismatch"
+        send.assert_called_once()
+        assert send.call_args.args[0].full_url == "https://api.github.com/user"
 
 
 def test_check_page_withheld_and_classified():

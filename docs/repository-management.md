@@ -1,0 +1,94 @@
+# Repository management
+
+This revision replaces the old creator under the same name. Direct public
+creation and implicit visibility are removed. No compatibility route remains.
+Do not roll out mixed provider schemas. Verify the Remote catalog, effective
+scope, principal handoff and availability separately before activation.
+
+## Read operations
+
+From a GWay-discovered checkout, run either form of the operation. Use
+`-j` for a JSON mapping. The provider accepts structured arguments and
+Remote owns the routing parameter.
+
+```console
+gway repo inspect-repo arthexis/gway-repo
+gway repo inspect-repo --repository arthexis/gway-repo -j
+gway repo preview-repo arthexis/example --action create --expected-state absent --visibility private --no-auto-init -j
+```
+
+| CLI under gway repo | Federated MCP | Inputs |
+| --- | --- | --- |
+| inspect-repo | repo__github_repo_inspect | repository |
+| preview-repo | repo__github_repo_preview | repository, action and corresponding proposed values below |
+| create-repo | repo__github_repo_create | expected_state=absent, visibility=private, optional description and auto_init |
+| update-repo | repo__github_repo_update | expected_id, expected_version, description |
+| change-visibility | repo__github_repo_change_visibility | expected_id, expected_version, expected_visibility, visibility and explicit accept_consequences |
+
+Inspection and existing-target previews reuse the provider's reviewed
+repository list. Management does not change that list. Creation targets one
+explicit arthexis/name under the reviewed personal account. No arbitrary
+host, checkout, credential, identity or grant is accepted. The provider
+uses the existing credential with refresh suppressed, checks the account
+login and numeric ID, rejects redirects and bounds each GET at 256 KiB with
+a 10-second socket timeout. Inspection returns only selected metadata and
+a version derived from it. No contents or credentials are returned.
+
+Preview action is `create`, `update` or `visibility`. Supply only the
+corresponding fields, without acceptance or execution fields. For example
+use the numeric id and state_version from inspection for an update.
+
+```json
+{"action":"create","repository":"arthexis/example","expected_state":"absent","visibility":"private","auto_init":false}
+```
+
+An existing name blocks creation. A 404 leaves absence uncertain.
+A preview shows the before state, proposed values, consequences, unknowns,
+blockers, plan_digest and expires_at (Unix seconds, five minutes). It never
+queues work, claims a name, records a receipt or grants approval. Current
+previews are unbound and cannot authorize execution. Creation defaults to
+README initialization. Explicit false requests an empty repository. Only
+printable descriptions up to 350 characters are accepted. An empty string
+clears the description. Visibility changes are separate.
+
+## Execution boundary
+
+The three write schemas also require repository, request_id (canonical
+nonzero UUID), plan_digest and expires_at. The CLI uses hyphenated flags.
+MCP declares these operations as writes. Existing OAuth gway:execute,
+an explicit authenticated node and current target authority are necessary.
+The repo provider lacks verified operator admission today. **Both adapters
+deny all three operations before credentials, receipts or GitHub access.**
+No switch, flag or environment variable enables them. MCP failures carry
+isError and bounded repo.* reason codes. CLI failures exit nonzero. GWay
+Core can append its own subprocess traceback on stderr and rejects -M
+for project scripts, including queries. Do not bypass that rejection.
+Use an explicit repository positional argument or named flag. The current
+project-script wrapper does not expose typed semantic pipe binding.
+
+The internal executor is tested with offline fixtures only. A separately
+reviewed Remote integration must supply a trusted principal and node,
+recheck grants and issue operator-bound plans for the exact normalized
+inputs, policy, target, state and expiry. Creation also needs independent
+absence evidence. A visibility transition requires fresh, single-use,
+plan-bound approval in addition to acceptance. Returning to private cannot
+recall public forks or copies.
+
+A future deployment must provision one protected, durable receipt directory
+for the sole writer and account for loss or rollback of its database.
+SQLite serializes reservations by case-folded target. The committed pending
+record survives process loss. On uncertain submission, unreadable response
+or failed independent readback, block new keys too. Reconcile manually
+using trusted creation evidence. Do not retry, erase receipts or adopt an
+unrelated repository. Replay of a verified create checks the original
+fingerprint, repository ID and current private visibility. Creation
+readback checks README metadata or the absence of branches. Missing access
+to that check leaves an unknown outcome. These checks cannot provide a
+transaction across GitHub and other external writers.
+
+Publication is disabled even inside the executor and HTTP adapter. It
+requires a separate design review for coverage of refs and history, LFS,
+issues, discussions, PRs, wiki, releases, Actions logs and artifacts,
+secret and content findings, snapshot freshness, explicit exact approval
+and control of concurrent changes. A flag or passing preview is insufficient.
+No change here affects Remote, deployment, grants, Actions dispatch or cancel.

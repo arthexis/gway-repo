@@ -13,9 +13,9 @@ init = respond(dict(jsonrpc='2.0', id=1, method='initialize',
                     params={'protocolVersion':'2025-03-26'}))
 assert init['result']['capabilities'] == {'tools': {}}
 tools = respond(dict(jsonrpc='2.0', id=2, method='tools/list', params={}))['result']['tools']
-assert len(tools) == 25
-assert sum(t['annotations'].get('readOnlyHint') is False for t in tools) == 3
-for name in ('gway_repo.auth_status','gway_repo.mcp_create','gway_repo.mcp_diagnostics','gway_repo.mcp_local','gway_repo.mcp_actions','gway_repo.mcp_workflows',
+assert len(tools) == 29
+assert sum(t['annotations'].get('readOnlyHint') is False for t in tools) == 5
+for name in ('gway_repo.repo_operations','gway_repo.repo_admin','gway_repo.auth_status','gway_repo.mcp_create','gway_repo.mcp_diagnostics','gway_repo.mcp_local','gway_repo.mcp_actions','gway_repo.mcp_workflows',
              'gway_repo.mcp_read','gway_repo.context','gway_repo.impact',
              'gway_repo.github','urllib.request'):
     assert name not in sys.modules, name
@@ -28,7 +28,7 @@ print(json.dumps(tools))
         check=True,
         timeout=15,
     )
-    assert len(json.loads(result.stdout)) == 25
+    assert len(json.loads(result.stdout)) == 29
 
 
 def test_lazy_handler_resolves_only_when_called():

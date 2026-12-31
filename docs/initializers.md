@@ -110,3 +110,77 @@ separate rules decision after the first successful PR. Persist per-step
 reservations and attributed receipts, recheck concurrent changes and read
 back every result. Never repeat an uncertain write. Publication, service
 installation, dispatch and deployment remain outside this operation.
+
+## Two-read evidence simulation
+
+The original snapshot format remains available. To exercise revalidation,
+pass a versioned envelope through the same Base64 flag. This example
+builds a fresh fixture in memory and repeats the review with its receipt.
+Only synthetic data belongs on the command line.
+
+```python
+import base64
+import json
+import subprocess
+import time
+
+target = {"repository": "example/demo", "id": 12, "branch": "main", "head": None}
+request = {"target": target, "initializers": ["ansibler@consumer-v1"],
+           "profile": "python-service", "provider": "demo"}
+snapshot = {**target, "origin": "existing", "visibility": "private", "files": {},
+            "permissions": ["contents:read", "administration:read", "contents:write"],
+            "prerequisites": ["posix"]}
+
+def observe():
+    return {"observed_at": int(time.time()), "complete": True,
+            "snapshot": snapshot, "policies": []}
+
+def preview(**extra):
+    data = {"schema": "initializer-observation/v1", "request": request,
+            "reads": [observe(), observe()], **extra}
+    spec = base64.b64encode(json.dumps(data).encode()).decode()
+    return json.loads(subprocess.check_output(
+        ["gway", "repo", "preview-initializers", "--specification", spec, "-j"]))
+
+first = preview()
+assert preview(previous=first["receipt"]) == first
+assert first["authorized"] is False and first["changed"] is False
+```
+
+The Python boundary is `initializer_evidence.review(reader, request, previous)`.
+A Reader has only a read method. Each read must cover the requested private
+target, complete Git leaf inventory (mode and lowercase SHA-256), permissions,
+prerequisites, PR evidence when available and the full repository and
+inherited policy inventory. Report incomplete on pagination gaps, truncated
+trees, unreadable protections or ambiguous branch applicability. Set head
+to null only for a verified empty repository. Keep the creation evidence
+from the example above for a newly created target.
+
+Use policies instead of snapshot.rulesets. Each policy carries a positive
+unique integer id, source (repository, organization or enterprise), nonempty
+version string, effective boolean for this default branch, and normalized
+definition including name, enforcement and rules. Include inactive policies.
+The simulator takes applicability as input and compares the exact local
+definition independently. It flags overlapping effective controls for manual
+review and blocks inherited namesakes and ineffective baseline policies.
+No rule is removed, installed or bypassed. Read privileges and hypothetical
+write prerequisites are separate. No additional credentials are requested.
+
+Both reads must agree exactly apart from nondecreasing Unix observation
+seconds. Use stable list order. The simulation uses a five-minute freshness
+window, checked again after planning. Stale, incomplete, drifting or conflicting
+evidence yields no receipt. Case aliases of shared parent directories count
+as conflicts even for siblings. A blocked rules bootstrap can return a
+files-only receipt when pending files are otherwise eligible. The outer
+status and blockers govern the review, including when the nested legacy
+preview considers the local definition matching.
+
+The receipt binds the original timestamp, target, request, normalized evidence
+and versioned plan to deterministic digests. Pass it as previous with two
+fresh reads immediately before a hypothetical application. Revalidation
+never extends the original expiry. Receipts are unsigned comparison records,
+stored only by the caller. They confer no authority or proof of provenance.
+There is no live reader, durable ledger or executor here. A future adapter
+must verify ownership and access before reading, validate the actual branch
+and effective controls, authenticate stored receipts, require separate
+approval and use conditional writes to address races after the last read.

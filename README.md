@@ -418,3 +418,5 @@ rotation, storage of credentials or change to existing grants.
   independently of request success. Absent, duplicate, malformed or
   unverified evidence gives `unknown` with null date and days. See
   `expiry_reason`. Unknown never establishes a non-expiring credential.
+
+See [offline initializer previews](docs/initializers.md) for private repository planning.

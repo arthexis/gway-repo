@@ -110,6 +110,12 @@ _TEXT = {"type": "string"}
 TOOLS.extend(
     [
         _github_tool(
+            "github_auth_status",
+            "Check current GitHub account and known expiry without refreshing.",
+            {},
+            [],
+        ),
+        _github_tool(
             "github_repo_create",
             "Create one arthexis repository. Defaults to private with README. Verify unknown outcomes before retry.",
             {
@@ -310,6 +316,7 @@ for _name, _fields in _LOCAL_FIELDS.items():
 
 
 _GITHUB_HANDLERS = {
+    "github_auth_status": _lazy_handler(".auth_status", "invoke"),
     "github_repo_create": _lazy_handler(".mcp_create", "create"),
     "github_check_annotations": _lazy_handler(".mcp_diagnostics", "check_annotations"),
     "github_workflow_runs": _lazy_handler(".mcp_workflows", "runs"),
@@ -489,10 +496,14 @@ def respond(request):
         result = {"tools": TOOLS}
     elif method == "tools/call":
         name = params.get("name")
-        arguments = params.get("arguments")
+        arguments = params.get(
+            "arguments", {} if name == "github_auth_status" else None
+        )
         if name not in {tool["name"] for tool in TOOLS}:
             return _error(request_id, -32601, "Unknown tool")
         try:
+            if arguments is None:
+                raise ValueError("invalid_arguments")
             data = _invoke(name, arguments)
             payload = json.dumps(data, sort_keys=True, allow_nan=False)
             if len(payload.encode("utf-8")) > MAX_LINE // 2:

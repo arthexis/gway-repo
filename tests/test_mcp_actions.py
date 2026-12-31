@@ -28,7 +28,7 @@ def run(run_id, status="completed", conclusion="success"):
 class GithubMcpMigrationTests(unittest.TestCase):
     def test_complete_tool_catalog_with_explicit_write_scope(self):
         tools = {t["name"]: t for t in mcp_stdio.TOOLS}
-        self.assertEqual(len(tools), 25)
+        self.assertEqual(len(tools), 29)
         self.assertEqual(
             {
                 name
@@ -39,6 +39,8 @@ class GithubMcpMigrationTests(unittest.TestCase):
                 "github_workflow_dispatch",
                 "github_workflow_cancel",
                 "github_repo_create",
+                "github_repo_update",
+                "github_repo_change_visibility",
             },
         )
         self.assertEqual(

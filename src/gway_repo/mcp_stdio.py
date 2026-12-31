@@ -7,7 +7,11 @@ Transport authorization and release registration belong to GWay Remote.
 import json
 import re
 import sys
+from functools import partial
 from importlib import import_module
+
+from .repo_contract import HELP, SCHEMAS
+from .repo_contract import required as required_fields
 
 
 def _lazy_handler(module_name, function_name):
@@ -114,22 +118,6 @@ TOOLS.extend(
             "Check current GitHub account and known expiry without refreshing.",
             {},
             [],
-        ),
-        _github_tool(
-            "github_repo_create",
-            "Create one arthexis repository. Defaults to private with README. Verify unknown outcomes before retry.",
-            {
-                "repository": _REPOSITORY,
-                "visibility": {
-                    "type": "string",
-                    "enum": ["private", "public"],
-                    "default": "private",
-                },
-                "description": {"type": "string", "maxLength": 350},
-                "auto_init": {"type": "boolean", "default": True},
-            },
-            ["repository"],
-            write=True,
         ),
         _github_tool(
             "github_check_annotations",
@@ -315,9 +303,23 @@ for _name, _fields in _LOCAL_FIELDS.items():
     )
 
 
+_REPO_OPERATIONS = {}
+for _op, _fields in SCHEMAS.items():
+    _name = "github_repo_" + _op
+    TOOLS.append(
+        _github_tool(
+            _name,
+            HELP[_op],
+            _fields,
+            required_fields(_op),
+            write=_op not in ("inspect", "preview"),
+        )
+    )
+    _REPO_OPERATIONS[_name] = partial(_lazy_handler(".repo_operations", "invoke"), _op)
+
 _GITHUB_HANDLERS = {
+    **_REPO_OPERATIONS,
     "github_auth_status": _lazy_handler(".auth_status", "invoke"),
-    "github_repo_create": _lazy_handler(".mcp_create", "create"),
     "github_check_annotations": _lazy_handler(".mcp_diagnostics", "check_annotations"),
     "github_workflow_runs": _lazy_handler(".mcp_workflows", "runs"),
     "github_workflow_status": _lazy_handler(".mcp_workflows", "status"),
@@ -525,6 +527,8 @@ def respond(request):
                 "result": _workflow_read_error(exc),
             }
         result = {"content": [{"type": "text", "text": payload}]}
+        if name in _REPO_OPERATIONS and "reason_code" in data:
+            result["isError"] = True
     else:
         return _error(request_id, -32601, "Method not found")
     return {"jsonrpc": "2.0", "id": request_id, "result": result}

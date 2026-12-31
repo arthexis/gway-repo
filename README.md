@@ -370,14 +370,10 @@ GWay Remote discovers these tools from the pinned provider catalog after a
 separate rollout. They use the existing node GitHub credential and fixed
 GitHub API endpoints. Neither accepts shell commands, URLs or tokens.
 
-* `repo__github_repo_create` requires execute access. For example,
-  `{"repository":"arthexis/example","description":"Experimental tool"}`
-  creates a private repository with a README. Use `"visibility":"public"`
-  only for an explicitly public project and `"auto_init":false` for an empty
-  repository. The credential must match the reviewed personal account and
-  have creation rights. Creation never edits an existing repository. After
-  an unknown outcome or transport failure, verify the exact repository on
-  GitHub before considering a retry.
+* `repo__github_repo_create` now requires explicit private visibility and a
+  reviewed plan. **All repository administration writes are blocked** pending
+  verified Remote admission. This intentionally breaks the old creator.
+  See [repository management](docs/repository-management.md) before rollout.
 * `repo__github_check_annotations` is read-only. For example,
   `{"repository":"arthexis/example","check_run_id":123,"page":1,"limit":20}`
   returns indexed levels and diagnostic codes for one check, including

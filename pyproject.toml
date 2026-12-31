@@ -15,6 +15,11 @@ authors = [
 dependencies = []
 
 [project.scripts]
+"repo.inspect-repo" = "gway_repo.repo_operations:inspect_repo"
+"repo.preview-repo" = "gway_repo.repo_operations:preview_repo"
+"repo.create-repo" = "gway_repo.repo_operations:create_repo"
+"repo.update-repo" = "gway_repo.repo_operations:update_repo"
+"repo.change-visibility" = "gway_repo.repo_operations:change_visibility"
 "repo.auth-status" = "gway_repo.auth_status:main"
 gway-repo-mcp = "gway_repo.mcp_stdio:main"
 

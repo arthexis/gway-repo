@@ -103,9 +103,10 @@ def _confirm(snapshot, request_id):
     if not sys.stdin.isatty():
         return False
     before = snapshot["before"]
-    phrase = f"update {snapshot['repository']} {snapshot['plan_digest'][:12]}"
+    verb = snapshot.get("verb", "update")
+    phrase = f"{verb} {snapshot['repository']} {snapshot['plan_digest'][:12]}"
     summary = {
-        "operation": "update description",
+        "operation": snapshot.get("operation", "update description"),
         "account": binding(),
         "repository": snapshot["repository"],
         "repository_id": before["id"],
@@ -127,7 +128,7 @@ def _confirm(snapshot, request_id):
             ):
                 return False
             print(json.dumps(summary, ensure_ascii=True, indent=2), file=output)
-            print(f"Type {phrase} to submit once: ", file=output, end="", flush=True)
+            print(f"Type {phrase} to confirm once: ", file=output, end="", flush=True)
             return source.readline(256) == phrase + "\n"
     except (OSError, UnicodeError, KeyboardInterrupt):
         return False
@@ -181,6 +182,8 @@ def run(operation, args):
     """Called only by local project scripts. Never import or route from MCP."""
     from .repo_execution import _execute, _outcome, _replay
 
+    if operation == "reconcile":
+        return _reconcile(validate("update", args))
     if operation == "receipt":
         return _receipt(validate("receipt", args))
     if operation not in ("inspect", "preview", "update") or (
@@ -230,4 +233,54 @@ def run(operation, args):
     if time.time() >= expiry or identity != binding():
         return _outcome(values, "denied", "admission_expired")
     approved = ApprovedUpdate(identity["uid"], repo, values["plan_digest"], request)
-    return _execute("update", values, approved, ledger or _ledger(create=True))
+    ledger = ledger or _ledger(create=True)
+    with ledger.writer():
+        return _execute("update", values, approved, ledger)
+
+
+def _reconcile(values):
+    """Only an attributed successful response can close a pending receipt."""
+    from .repo_execution import _outcome, _unknown
+
+    repo = values["repository"]
+    key = (values["request_id"], repo.lower(), digest([binding(), "update", values]))
+    ledger = _ledger()
+    if not ledger:
+        return _unknown(values)
+    try:
+        with ledger.writer():
+            evidence = ledger.acknowledged(key)
+            if not evidence or evidence[0] != values["expected_id"]:
+                return _unknown(values)
+            live = read(credential(), repo)
+            if (
+                (live["id"], live["state_version"]) != evidence
+                or live["description"] != values["description"]
+                or not live["admin"]
+                or live["archived"]
+            ):
+                return _unknown(values)
+            deadline = int(time.time()) + TTL
+            snapshot = {
+                "verb": "reconcile",
+                "operation": "resolve local receipt only",
+                "repository": repo,
+                "before": live,
+                "proposed": {"description": values["description"]},
+                "plan_digest": digest([key, evidence, deadline]),
+                "expires_at": deadline,
+            }
+            if not _confirm(snapshot, key[0]):
+                return _unknown(values)
+            if (
+                read(credential(), repo) != live
+                or time.time() >= deadline
+                or digest([binding(), "update", values]) != key[2]
+            ):
+                return _unknown(values)
+            ledger.resolve(key, *evidence, "updated")
+            return _outcome(
+                values, "already_updated", None, after=live, reconciled=True
+            )
+    except (WorkflowError, OSError):
+        return _unknown(values)

@@ -430,3 +430,79 @@ def test_submit_requires_exact_committed_reservation(local, monkeypatch, change)
     result = cli("update", **args)
     assert not local.writes
     assert result["status"] == "unavailable"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "verified",
+        "timeout",
+        "crash_before",
+        "changed",
+        "cancel",
+        "wrong_payload",
+        "wrong_key",
+        "switched",
+        "locked",
+        "missing",
+        "changed_after",
+    ],
+)
+def test_reconcile_only_captured_success(local, monkeypatch, case):
+    import contextlib
+
+    from gway_repo import repo_execution
+    from gway_repo.repo_receipts import Receipts
+
+    args = planned(local)
+    original = repo_execution.read
+
+    def interrupted(*params):
+        if local.writes:
+            raise SystemExit("simulated process loss")
+        return original(*params)
+
+    with monkeypatch.context() as m:
+        if case == "timeout":
+            local.outcome = TimeoutError()
+            assert cli("update", **args)["status"] == "unknown"
+        else:
+            if case == "crash_before":
+                m.setattr(Receipts, "acknowledge", Mock(side_effect=SystemExit))
+            m.setattr(repo_execution, "read", interrupted)
+            with pytest.raises(SystemExit):
+                cli("update", **args)
+    local.confirm.reset_mock()
+    if case == "changed":
+        local.data["id"] += 1
+    if case == "cancel":
+        local.confirm.return_value = False
+    if case == "switched":
+        local.user["id"] += 1
+    if case == "missing":
+        monkeypatch.setattr(
+            local_gh,
+            "read",
+            Mock(side_effect=local_gh.WorkflowError("github_http_404")),
+        )
+    if case == "changed_after":
+
+        def drift(*_):
+            local.data["description"] = "external"
+            return True
+
+        local.confirm.side_effect = drift
+    supplied = args.copy()
+    if case == "wrong_payload":
+        supplied["description"] = "different"
+    if case == "wrong_key":
+        supplied["request_id"] = str(uuid4())
+    with local_gh._ledger().writer() if case == "locked" else contextlib.nullcontext():
+        outcome = cli("reconcile", **supplied)
+    assert len(local.writes) == 1
+    status = cli("receipt", repository=REPO, request_id=args["request_id"])["status"]
+    if case == "verified":
+        assert outcome["reconciled"] and status == "updated"
+        local.confirm.assert_called_once()
+    else:
+        assert outcome["status"] == status == "unknown"

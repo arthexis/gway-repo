@@ -191,3 +191,10 @@ preview_repo.__gway_mutates__ = False
 create_repo.__gway_mutates__ = True
 update_repo.__gway_mutates__ = True
 change_visibility.__gway_mutates__ = True
+
+
+def reconcile_update():
+    return _script("reconcile")
+
+
+reconcile_update.__gway_mutates__ = True

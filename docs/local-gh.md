@@ -91,3 +91,23 @@ Publication remains disabled, including in the HTTP adapter. Do not expand
 the target list, use local confirmation for a service, or infer transport
 authority from the local login. Automated reconciliation, shared writer
 coordination and broader account policies require separate review.
+
+## Recover a verified response after an interrupted readback
+
+Run `gway repo reconcile-update --local-gh` with the original repository,
+description, expected ID, expected version, request UUID, digest and expiry.
+The original expiry identifies the request. It never authorizes a retry.
+Review the fresh five-minute terminal challenge to close the local receipt.
+This operation has no GitHub write path.
+
+After a validated PATCH response the trusted local writer durably binds
+the returned repository ID and state version to the pending request
+fingerprint, which covers the account, user, target and exact arguments.
+The directory lock excludes another cooperating writer during submission
+and recovery. Reconciliation requires this marker and two matching live
+reads around fresh confirmation. A guarded transaction closes only that
+same pending row. This assumes an intact user-owned ledger and cannot
+exclude external writers. A timeout before acknowledgment, older receipt,
+missing evidence, changed ID, conflicting state or 404 cannot establish
+attribution. Leave it pending. Neither a matching description nor operator
+confirmation alone is sufficient.

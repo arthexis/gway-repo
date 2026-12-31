@@ -371,8 +371,9 @@ separate rollout. They use the existing node GitHub credential and fixed
 GitHub API endpoints. Neither accepts shell commands, URLs or tokens.
 
 * `repo__github_repo_create` now requires explicit private visibility and a
-  reviewed plan. **All repository administration writes are blocked** pending
-  verified Remote admission. This intentionally breaks the old creator.
+  reviewed plan. **MCP administration writes remain blocked.** The standalone
+  CLI supports explicitly confirmed [local description edits](docs/local-gh.md)
+  with the stored GitHub CLI identity and no Remote installation. This intentionally breaks the old creator.
   See [repository management](docs/repository-management.md) before rollout.
 * `repo__github_check_annotations` is read-only. For example,
   `{"repository":"arthexis/example","check_run_id":123,"page":1,"limit":20}`

@@ -15,6 +15,7 @@ authors = [
 dependencies = []
 
 [project.scripts]
+"repo.receipt-status" = "gway_repo.repo_operations:receipt_status"
 "repo.inspect-repo" = "gway_repo.repo_operations:inspect_repo"
 "repo.preview-repo" = "gway_repo.repo_operations:preview_repo"
 "repo.create-repo" = "gway_repo.repo_operations:create_repo"

@@ -40,6 +40,11 @@ SCHEMAS = {
         "accept_consequences": {"type": "boolean"},
     },
 }
+CLI_SCHEMAS = {
+    **SCHEMAS,
+    "receipt": {"repository": TARGET, "request_id": EXECUTION["request_id"]},
+}
+
 HELP = {
     "inspect": "Inspect a reviewed GitHub repository and its state version.",
     "preview": "Preview create (expected_state=absent, visibility=private), update (expected_id, expected_version, description) or visibility (expected_id, expected_version, expected_visibility, visibility). No reservation or authorization.",
@@ -53,4 +58,4 @@ def required(operation):
     if operation == "preview":
         return ["repository", "action"]
     optional = {"description", "auto_init"} if operation == "create" else set()
-    return [key for key in SCHEMAS[operation] if key not in optional]
+    return [key for key in CLI_SCHEMAS[operation] if key not in optional]

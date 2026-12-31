@@ -1,9 +1,10 @@
-"""Private executor contract. Remote has no repo admission adapter in this release."""
+"""Common executor for separate interactive and transport admission policies."""
 
 import sqlite3
 import time
 from typing import Protocol
 
+from . import local_gh
 from .mcp_create import initialized, submit
 from .mcp_workflows import WorkflowError
 from .repo_admin import TTL, credential, digest, plan, read, state, validate
@@ -38,7 +39,8 @@ def _outcome(args, status, reason, *, changed=False, **fields):
         "repository": args["repository"],
         "request_id": args["request_id"],
         "changed": changed,
-        "verified": status in ("created", "updated", "unchanged", "already_created"),
+        "verified": status
+        in ("created", "updated", "unchanged", "already_created", "already_updated"),
         "verify_before_retry": status == "unknown",
         **({"reason_code": "repo." + reason} if reason else {}),
         **fields,
@@ -53,6 +55,18 @@ def _replay(args, receipt, token):
     status, repo_id = receipt
     if status == "pending":
         return _unknown(args)
+    if status in ("updated", "unchanged") and "description" in args:
+        live = read(token, args["repository"])
+        if (
+            live["id"] == repo_id == args["expected_id"]
+            and live["description"] == args["description"]
+        ):
+            return _outcome(
+                args,
+                "already_updated" if status == "updated" else "unchanged",
+                None,
+                after=live,
+            )
     if status == "created":
         live = read(token, args["repository"])
         if live["id"] == repo_id and live["visibility"] == "private":
@@ -61,9 +75,12 @@ def _replay(args, receipt, token):
 
 
 def _execute(
-    operation: str, args: dict, admission: Admission | None, receipts: Receipts | None
+    operation: str,
+    args: dict,
+    admission: Admission | local_gh.ApprovedUpdate | None,
+    receipts: Receipts | None,
 ):
-    """Both live adapters lack trusted admission and always stop before I/O."""
+    """No implicit local fallback for transport calls."""
     if operation not in ("create", "update", "change_visibility"):
         raise ValueError("invalid_arguments")
     args = validate(operation, args)
@@ -75,18 +92,27 @@ def _execute(
             return _outcome(args, "denied", "publication_disabled")
         if not args["accept_consequences"]:
             return _outcome(args, "denied", "consequences_not_accepted")
+    local = isinstance(admission, local_gh.ApprovedUpdate)
     if (
         not admission
-        or type(admission.principal) is not str
-        or not admission.principal.strip()
-        or type(admission.node) is not str
-        or not admission.node.strip()
         or admission.permits(action, repo, args["plan_digest"], request) is not True
     ):
         return _outcome(args, "denied", "verified_operator_required")
+    if local:
+        if action != "update":
+            return _outcome(args, "denied", "local_operation_not_supported")
+        binding = local_gh.binding()
+    else:
+        if (
+            type(admission.principal) is not str
+            or not admission.principal.strip()
+            or type(admission.node) is not str
+            or not admission.node.strip()
+        ):
+            return _outcome(args, "denied", "verified_operator_required")
+        binding = {"operator": admission.principal, "node": admission.node}
     if receipts is None:
         return _outcome(args, "denied", "receipts_required")
-    binding = {"operator": admission.principal, "node": admission.node}
     values = {
         k: v
         for k, v in args.items()
@@ -94,7 +120,7 @@ def _execute(
     }
     values["action"] = action
     key = (request, repo.lower(), digest([binding, action, args]))
-    token = credential()
+    token = local_gh.credential() if local else credential()
     previous = receipts.lookup(*key)
     if previous[0] != "new":
         return _replay(args, previous, token)
@@ -109,13 +135,19 @@ def _execute(
     def still_admitted():
         return (
             admission.permits(action, repo, args["plan_digest"], request) is True
-            and admission.principal == binding["operator"]
-            and admission.node == binding["node"]
+            and (
+                local_gh.binding() == binding
+                if local
+                else (
+                    admission.principal == binding["operator"]
+                    and admission.node == binding["node"]
+                )
+            )
             and time.time() < expires
         )
 
     def stop(status, reason, **fields):
-        receipts.finish(request, status)
+        receipts.finish(request, status, fields.get("after", {}).get("id"))
         return _outcome(args, status, reason, **fields)
 
     try:

@@ -1,0 +1,233 @@
+"""Interactive local admission for description-only edits. No MCP entry point."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import uuid4
+
+from .mcp_create import _api
+from .mcp_workflows import WorkflowError
+from .repo_admin import OWNER_ID, TTL, digest, plan, read, validate, verify_owner
+from .repo_contract import EXECUTION
+from .repo_receipts import Receipts
+
+
+def _home() -> Path:
+    # Avoid alternate HOME/XDG paths silently selecting a new receipt ledger.
+    if os.name != "posix" or os.getuid() != os.geteuid():
+        raise WorkflowError("local_user_required")
+    import pwd
+
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    if (
+        not home.is_absolute()
+        or home.resolve() != home
+        or home.stat().st_uid != os.getuid()
+        or home.stat().st_mode & 0o022
+    ):
+        raise WorkflowError("local_user_required")
+    return home
+
+
+def credential():
+    """Use the active stored github.com identity, never a token override."""
+    if any(os.environ.get(name) for name in ("GH_TOKEN", "GITHUB_TOKEN")):
+        raise WorkflowError("local_token_override")
+    home = _home()
+    executable = shutil.which("gh")
+    if not executable:
+        executable = str(home / ".local/bin/gh")
+    if not Path(executable).is_absolute():
+        raise WorkflowError("local_gh_unavailable")
+    try:
+        result = subprocess.run(
+            [executable, "auth", "token", "-h", "github.com", "--no-refresh"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={
+                **os.environ,
+                "HOME": str(home),
+                "GH_PROMPT_DISABLED": "1",
+                "GH_NO_UPDATE_NOTIFIER": "1",
+            },
+            timeout=5,
+            check=False,
+        )
+        token = result.stdout.rstrip(b"\r\n").decode("ascii")
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise WorkflowError("local_gh_unavailable") from None
+    if (
+        result.returncode != 0
+        or not 10 <= len(token) <= 4096
+        or not token.isprintable()
+        or " " in token
+    ):
+        raise WorkflowError("local_gh_unavailable")
+    verify_owner(_api(token, "/user"))
+    return token
+
+
+def binding():
+    return {
+        "authority": "local-gh-v1",
+        "uid": os.geteuid(),
+        "github_id": OWNER_ID,
+        "login": "arthexis",
+    }
+
+
+@dataclass(frozen=True)
+class ApprovedUpdate:
+    uid: int
+    repository: str
+    plan_digest: str
+    request_id: str
+
+    def permits(self, action, repository, plan_digest, request_id):
+        return (
+            action == "update"
+            and self.uid == os.geteuid() == os.getuid()
+            and (repository, plan_digest, request_id)
+            == (self.repository, self.plan_digest, self.request_id)
+        )
+
+
+def _confirm(snapshot, request_id):
+    """Only a foreground terminal can confirm. Never read a flag or piped answer."""
+    if not sys.stdin.isatty():
+        return False
+    before = snapshot["before"]
+    phrase = f"update {snapshot['repository']} {snapshot['plan_digest'][:12]}"
+    summary = {
+        "operation": "update description",
+        "account": binding(),
+        "repository": snapshot["repository"],
+        "repository_id": before["id"],
+        "visibility": before["visibility"],
+        "previous": before["description"],
+        "proposed": snapshot["proposed"]["description"],
+        "request_id": request_id,
+        "plan_digest": snapshot["plan_digest"],
+        "expires_at": snapshot["expires_at"],
+    }
+    try:
+        with (
+            open("/dev/tty", "r", encoding="utf-8") as source,
+            open("/dev/tty", "w", encoding="utf-8") as output,
+        ):
+            if (
+                os.tcgetpgrp(source.fileno()) != os.getpgrp()
+                or os.tcgetpgrp(sys.stdin.fileno()) != os.getpgrp()
+            ):
+                return False
+            print(json.dumps(summary, ensure_ascii=True, indent=2), file=output)
+            print(f"Type {phrase} to submit once: ", file=output, end="", flush=True)
+            return source.readline(256) == phrase + "\n"
+    except (OSError, UnicodeError, KeyboardInterrupt):
+        return False
+
+
+def _ledger(create=False):
+    directory = _home() / ".gway-repo-local"
+    if directory.is_symlink():
+        raise PermissionError("unsafe_receipt_directory")
+    if not directory.exists() and not create:
+        return None
+    return Receipts.local(directory, create=create)
+
+
+def _receipt(args):
+    ledger = _ledger()
+    row = (
+        ledger.status(args["request_id"], args["repository"].lower())
+        if ledger
+        else None
+    )
+    if not row:
+        return {
+            "status": "not_found",
+            "request_id": args["request_id"],
+            "repository": args["repository"],
+            "verified": False,
+        }
+    status, repo_id = row
+    if status not in {
+        "pending",
+        "updated",
+        "unchanged",
+        "conflict",
+        "denied",
+        "rejected",
+    } or (repo_id is not None and (type(repo_id) is not int or repo_id <= 0)):
+        raise RuntimeError("invalid_receipt")
+    return {
+        "status": "unknown" if status == "pending" else status,
+        "repository": args["repository"],
+        "request_id": args["request_id"],
+        "recorded_id": repo_id,
+        "verify_before_retry": status == "pending",
+        "source": "local_receipt",
+        "verified": False,
+    }
+
+
+def run(operation, args):
+    """Called only by local project scripts. Never import or route from MCP."""
+    from .repo_execution import _execute, _outcome, _replay
+
+    if operation == "receipt":
+        return _receipt(validate("receipt", args))
+    if operation not in ("inspect", "preview", "update") or (
+        operation == "preview" and args.get("action") != "update"
+    ):
+        raise WorkflowError("local_operation_not_supported")
+    values = validate(operation, args)
+    repo = values["repository"]
+    token = credential()
+    if operation == "inspect":
+        return {
+            "status": "inspected",
+            "verified": True,
+            "account": binding(),
+            **read(token, repo),
+        }
+    if operation == "preview":
+        snapshot = plan(values, read(token, repo), int(time.time()) + TTL, binding())
+        return {
+            **snapshot,
+            "account": binding(),
+            "request_id": str(uuid4()),
+            "confirmation_required": True,
+        }
+
+    identity = binding()
+    ledger = _ledger()
+    request = values["request_id"]
+    if ledger:
+        prior = ledger.lookup(
+            request, repo.lower(), digest([identity, "update", values])
+        )
+        if prior[0] != "new":
+            return _replay(values, prior, token)
+    proposed = {k: v for k, v in values.items() if k not in EXECUTION}
+    proposed["action"] = "update"
+    expiry = values["expires_at"]
+    snapshot = plan(proposed, read(token, repo), expiry, identity)
+    if (
+        snapshot["blockers"]
+        or snapshot["plan_digest"] != values["plan_digest"]
+        or not 0 < expiry - time.time() <= TTL
+    ):
+        return _outcome(values, "conflict", "stale_plan")
+    if not _confirm(snapshot, request):
+        return _outcome(values, "denied", "local_confirmation_required")
+    if time.time() >= expiry or identity != binding():
+        return _outcome(values, "denied", "admission_expired")
+    approved = ApprovedUpdate(identity["uid"], repo, values["plan_digest"], request)
+    return _execute("update", values, approved, ledger or _ledger(create=True))

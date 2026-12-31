@@ -78,7 +78,7 @@ def _api(token, path, payload=None):
 
 
 def submit(token, values):
-    """One submission after admission and durable reservation. No public path."""
+    """One submission after admission and durable reservation. Never publish."""
     repo = values["repository"]
     if values["action"] == "create" and values["visibility"] == "private":
         return _api(

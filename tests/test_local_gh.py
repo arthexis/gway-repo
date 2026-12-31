@@ -1,0 +1,347 @@
+"""Exercise local CLI admission without authenticating or contacting GitHub."""
+
+import io
+import json
+import os
+import subprocess
+import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
+from uuid import uuid4
+
+import pytest
+
+from gway_repo import local_gh, mcp_create, mcp_stdio, repo_admin, repo_operations
+from gway_repo.repo_contract import EXECUTION
+
+REPO = "arthexis/gway-repo"
+USER = {"login": "arthexis", "id": 780437}
+DATA = {
+    "id": 74,
+    "owner": USER,
+    "full_name": REPO,
+    "permissions": {"admin": True},
+    "description": "previous",
+    "private": True,
+    "archived": False,
+    "visibility": "private",
+    "default_branch": "main",
+}
+VALUES = {
+    "repository": REPO,
+    "description": "proposed",
+    "expected_id": 74,
+    "expected_version": repo_admin.state(REPO, DATA)["state_version"],
+}
+
+
+@pytest.fixture
+def local(tmp_path, monkeypatch):
+    for name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(local_gh, "_home", lambda: tmp_path)
+    monkeypatch.setattr(local_gh.shutil, "which", lambda name: "/mock/gh")
+    gh = Mock(return_value=SimpleNamespace(returncode=0, stdout=b"fixture-only\n"))
+    monkeypatch.setattr(local_gh.subprocess, "run", gh)
+    confirm = Mock(return_value=True)
+    monkeypatch.setattr(local_gh, "_confirm", confirm)
+    monkeypatch.setattr(
+        repo_admin, "_credential", Mock(side_effect=AssertionError("provider fallback"))
+    )
+    state = SimpleNamespace(
+        gh=gh,
+        confirm=confirm,
+        user=USER.copy(),
+        data=DATA.copy(),
+        outcome=None,
+        writes=[],
+        calls=[],
+        directory=tmp_path / ".gway-repo-local",
+    )
+
+    def api(request, timeout):
+        assert timeout == 10
+        assert request.get_header("Authorization") == "Bearer fixture-only"
+        method = request.get_method()
+        state.calls.append(method)
+        if request.full_url == "https://api.github.com/user":
+            assert method == "GET"
+            data = state.user
+        else:
+            assert request.full_url == "https://api.github.com/repos/" + REPO
+            if method == "PATCH":
+                body = json.loads(request.data)
+                assert set(body) == {"description"}
+                state.writes.append(body)
+                state.data.update(body)
+                if state.outcome:
+                    raise state.outcome
+            else:
+                assert method == "GET"
+            data = state.data
+        stream = io.BytesIO(json.dumps(data).encode())
+        stream.status = 200
+        return stream
+
+    monkeypatch.setattr(
+        mcp_create, "build_opener", lambda *a: SimpleNamespace(open=api)
+    )
+    return state
+
+
+def cli(op, **args):
+    return repo_operations._cli(op, dict(args, local_gh=True))
+
+
+def planned(local):
+    result = cli("preview", action="update", **VALUES)
+    assert result["confirmation_required"] and not result["blockers"]
+    assert result["account"]["github_id"] == USER["id"]
+    assert not local.directory.exists()
+    return {**VALUES, **{k: result[k] for k in EXECUTION}}
+
+
+def test_update_confirmation_receipt_and_idempotency(local):
+    args = planned(local)
+    result = cli("update", **args)
+    assert result["status"] == "updated" and result["verified"]
+    assert local.calls == ["GET"] * 6 + ["PATCH", "GET"]
+    local.confirm.assert_called_once()
+    assert local.confirm.call_args.args[0]["plan_digest"] == args["plan_digest"]
+    assert local.confirm.call_args.args[1] == args["request_id"]
+    assert cli("update", **args)["status"] == "already_updated"
+    assert cli("update", **dict(args, description="different"))["status"] == "conflict"
+    assert local.writes == [{"description": "proposed"}]
+    assert local.confirm.call_count == 1
+    for call in local.gh.call_args_list:
+        assert call.args[0] == [
+            "/mock/gh",
+            "auth",
+            "token",
+            "-h",
+            "github.com",
+            "--no-refresh",
+        ]
+        assert call.kwargs["stderr"] == subprocess.DEVNULL
+    local.gh.reset_mock()
+    receipt = cli("receipt", repository=REPO, request_id=args["request_id"])
+    local.gh.assert_not_called()
+    assert receipt["status"] == "updated" and receipt["recorded_id"] == 74
+    assert not receipt["verified"]
+    for text in ("fixture-only", "previous", "proposed"):
+        assert text.encode() not in (local.directory / "receipts.sqlite3").read_bytes()
+
+
+@pytest.mark.parametrize(
+    "change", ["cancel", "account", "admin", "archived", "id", "state", "expired"]
+)
+def test_revalidation_after_confirmation(local, change, monkeypatch):
+    args = planned(local)
+
+    def confirm(*_):
+        if change == "cancel":
+            return False
+        if change == "account":
+            local.user["id"] = 78
+        if change == "admin":
+            local.data["permissions"] = {"admin": False}
+        if change == "archived":
+            local.data["archived"] = True
+        if change == "id":
+            local.data["id"] = 999
+        if change == "state":
+            local.data["description"] = "external"
+        if change == "expired":
+            monkeypatch.setattr(local_gh.time, "time", lambda: args["expires_at"])
+        return True
+
+    local.confirm.side_effect = confirm
+    assert cli("update", **args)["status"] in {"denied", "conflict"}
+    assert local.writes == []
+    if change in ("cancel", "expired"):
+        assert not local.directory.exists()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"expected_id": 99},
+        {"plan_digest": "1" * 64},
+        {"expires_at": 1},
+        {"description": "other"},
+    ],
+)
+def test_unapproved_plan_rejected(local, change):
+    args = planned(local)
+    assert cli("update", **{**args, **change})["status"] == "conflict"
+    local.confirm.assert_not_called()
+    assert not local.directory.exists()
+
+
+@pytest.mark.parametrize("name", ["GH_TOKEN", "GITHUB_TOKEN"])
+def test_no_environment_override(local, monkeypatch, name):
+    monkeypatch.setenv(name, "untrusted")
+    result = cli("inspect", repository=REPO)
+    assert result["reason_code"] == "repo.local_token_override"
+    local.gh.assert_not_called()
+    assert not local.calls
+
+
+@pytest.mark.parametrize("error", [True, False])
+def test_no_refresh_or_secret_fallback(local, error):
+    if error:
+        local.gh.side_effect = subprocess.TimeoutExpired("fixture-only", 5)
+    else:
+        local.gh.return_value.returncode = 1
+    result = cli("inspect", repository=REPO)
+    assert result["reason_code"] == "repo.local_gh_unavailable"
+    assert "fixture-only" not in str(result)
+    local.gh.assert_called_once()
+    assert not local.calls
+
+
+def test_ambiguous_submission_blocks_all_keys(local):
+    args = planned(local)
+    local.outcome = TimeoutError("fixture-only")
+    for key in [args["request_id"], args["request_id"], str(uuid4())]:
+        result = cli("update", **dict(args, request_id=key))
+        assert result["status"] == "unknown" and result["verify_before_retry"]
+        assert result["changed"] is None and "fixture-only" not in str(result)
+    assert (
+        cli("receipt", repository=REPO, request_id=args["request_id"])["status"]
+        == "unknown"
+    )
+    assert len(local.writes) == 1
+    local.confirm.assert_called_once()
+
+
+@pytest.mark.parametrize("bad", ["symlink", "absent", "mode", "empty"])
+def test_malformed_ledger_never_reinitialized(local, bad):
+    args = planned(local)
+    local.directory.mkdir(mode=0o700)
+    path = local.directory / "receipts.sqlite3"
+    if bad == "symlink":
+        path.symlink_to(local.directory / "other")
+    elif bad == "mode":
+        local.directory.chmod(0o755)
+    elif bad == "empty":
+        path.touch(mode=0o600)
+    assert cli("update", **args)["status"] == "unavailable"
+    local.confirm.assert_not_called()
+    assert not local.writes
+
+
+def test_no_mcp_or_unsupported_operation_upgrade(local):
+    args = planned(local)
+    local.gh.reset_mock()
+    assert (
+        repo_operations.invoke("update", args)["reason_code"]
+        == "repo.verified_operator_required"
+    )
+    for name in ("github_repo_update", "github_repo_preview"):
+        reply = mcp_stdio.respond(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": dict(args, local_gh=True)},
+            }
+        )
+        assert reply["result"]["isError"]
+    for operation in ("create", "change_visibility"):
+        assert (
+            cli(operation, **args)["reason_code"]
+            == "repo.local_operation_not_supported"
+        )
+    local.gh.assert_not_called()
+    local.confirm.assert_not_called()
+    assert not local.writes
+
+
+def test_terminal_required(monkeypatch):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("yes\n"))
+    assert not local_gh._confirm({}, str(uuid4()))
+
+
+def test_exact_terminal_challenge(monkeypatch):
+    snapshot = {
+        "before": DATA,
+        "repository": REPO,
+        "proposed": {"description": "x"},
+        "plan_digest": "1" * 64,
+        "expires_at": 12,
+    }
+    monkeypatch.setattr(sys, "stdin", Mock(isatty=lambda: True))
+    monkeypatch.setattr(os, "tcgetpgrp", lambda fd: os.getpgrp())
+    for answer, accepted in [
+        ("yes", False),
+        ("update arthexis/other 111111111111", False),
+        ("update arthexis/gway-repo 111111111111", True),
+    ]:
+        source = io.StringIO(answer + "\n")
+        source.fileno = lambda: 4
+        monkeypatch.setattr(
+            local_gh,
+            "open",
+            lambda path, mode, source=source, **kw: (
+                source if mode == "r" else io.StringIO()
+            ),
+            raising=False,
+        )
+        assert local_gh._confirm(snapshot, str(uuid4())) is accepted
+
+
+def test_cli_script_parses_explicit_fields(local, monkeypatch):
+    args = planned(local)
+    argv = ["gway_repo.repo_operations", REPO, "--local-gh"]
+    for key, value in args.items():
+        if key != "repository":
+            argv.extend(["--" + key.replace("_", "-"), str(value)])
+    monkeypatch.setattr(sys, "argv", argv)
+    assert repo_operations.update_repo()["status"] == "updated"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["gway_repo.repo_operations", REPO, "--request-id", args["request_id"]],
+    )
+    assert repo_operations.receipt_status()["status"] == "updated"
+    assert len(local.writes) == 1
+
+
+def test_noop_is_replayable(local):
+    args = dict(VALUES, description="previous")
+    preview = cli("preview", action="update", **args)
+    args.update({key: preview[key] for key in EXECUTION})
+    for _ in range(2):
+        assert cli("update", **args)["status"] == "unchanged"
+    assert not local.writes
+    local.confirm.assert_called_once()
+
+
+def test_no_implicit_local_scope(local):
+    for repo in ("elsewhere/name", "arthexis/new", "arthexis/.."):
+        assert "reason_code" in cli("inspect", repository=repo)
+    assert "reason_code" in cli(
+        "preview", action="update", **VALUES, principal="caller"
+    )
+    local.gh.assert_not_called()
+    assert not local.calls
+
+
+def test_receipt_read_does_not_bootstrap(local):
+    assert (
+        cli("receipt", repository=REPO, request_id=str(uuid4()))["status"]
+        == "not_found"
+    )
+    assert not local.directory.exists()
+    local.gh.assert_not_called()
+
+
+def test_receipt_loss_does_not_bootstrap(local):
+    args = planned(local)
+    assert cli("update", **args)["status"] == "updated"
+    path = local.directory / "receipts.sqlite3"
+    path.rename(local.directory / "missing")
+    assert cli("update", **args)["status"] == "unavailable"
+    assert not path.exists()
+    assert len(local.writes) == 1

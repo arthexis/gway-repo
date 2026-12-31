@@ -9,7 +9,7 @@ from uuid import UUID
 from .auth import _credential
 from .mcp_create import _api
 from .mcp_workflows import WorkflowError, _repositories
-from .repo_contract import ACTIONS, SCHEMAS, required
+from .repo_contract import ACTIONS, CLI_SCHEMAS, required
 
 OWNER_ID = 780437
 TTL = 300
@@ -23,7 +23,7 @@ def digest(value):
 def validate(operation: str, args: dict) -> dict:
     if type(args) is not dict:
         raise ValueError("invalid_arguments")
-    schema = SCHEMAS[operation]
+    schema = CLI_SCHEMAS[operation]
     if set(args) - schema.keys() or not set(required(operation)) <= args.keys():
         raise ValueError("invalid_arguments")
     for key, value in args.items():

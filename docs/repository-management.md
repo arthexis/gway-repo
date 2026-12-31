@@ -49,21 +49,27 @@ target, an observed existing name blocks creation. A 404 leaves absence
 uncertain.
 A preview shows the before state, proposed values, consequences, unknowns,
 blockers, plan_digest and expires_at (Unix seconds, five minutes). It never
-queues work, claims a name, records a receipt or grants approval. Current
+queues work, claims a name, records a receipt or grants approval. Default
 previews are unbound and cannot authorize execution. Creation defaults to
 README initialization. Explicit false requests an empty repository. Only
 printable descriptions up to 350 characters are accepted. An empty string
 clears the description. Visibility changes are separate.
 
-## Execution boundary
+## Local CLI admission
+
+Use [local GitHub CLI admission](local-gh.md) for description edits only.
+The explicit CLI flag selects a separate authority and binds its own
+preview to the verified GitHub identity and effective OS user. MCP cannot
+select it. Without that flag, previews remain unbound.
+
+## Transport execution boundary
 
 The three write schemas also require repository, request_id (canonical
 nonzero UUID), plan_digest and expires_at. The CLI uses hyphenated flags.
 MCP declares these operations as writes. Existing OAuth gway:execute,
 an explicit authenticated node and current target authority are necessary.
-The repo provider lacks verified operator admission today. **Both adapters
-deny all three operations before credentials, receipts or GitHub access.**
-No switch, flag or environment variable enables them. MCP failures carry
+The repo provider lacks verified operator admission today. **MCP and the default CLI deny all three operations before credentials,
+receipts or GitHub access.** A transport call cannot opt into a local session. MCP failures carry
 isError and bounded repo.* reason codes. CLI failures exit nonzero. GWay
 Core can append its own subprocess traceback on stderr and rejects -M
 for project scripts, including queries. Do not bypass that rejection.
@@ -73,7 +79,7 @@ single producer mapping with a repository field, for example
 Only the repository field is consumed. Multiple targets are rejected.
 Write operations never adapt an incoming mapping to an authorization.
 
-The internal executor is tested with offline fixtures only. A separately
+The shared executor is tested with offline fixtures only. A separately
 reviewed Remote integration must supply a trusted principal and node,
 recheck grants and issue operator-bound plans for the exact normalized
 inputs, policy, target, state and expiry. Creation also needs independent
@@ -85,7 +91,7 @@ between the check and submission. External concurrency control remains
 a prerequisite for publication. Returning to private cannot
 recall public forks or copies.
 
-A future deployment must provision one protected, durable receipt directory
+A future transport deployment must provision one protected, durable receipt directory
 for the sole writer and account for loss or rollback of its database.
 SQLite serializes reservations by case-folded target. The committed pending
 record survives process loss. On uncertain submission, unreadable response

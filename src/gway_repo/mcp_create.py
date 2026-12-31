@@ -11,11 +11,18 @@ from .mcp_workflows import WorkflowError
 from .repo_contract import TARGET
 
 
-def _api(token, path, payload=None):
+def inventory_path(page):
+    return f"/user/repos?affiliation=owner&visibility=all&sort=full_name&direction=asc&per_page=10&page={page}"
+
+
+def _api(token, path, payload=None, *, require_scope=False):
+    inventory = path in {inventory_path(i) for i in range(1, 102)}
+    if require_scope and path != "/user":
+        raise ValueError("invalid_arguments")
     creating = path == "/user/repos"
     writing = payload is not None
     branches = path.endswith("/branches?per_page=1")
-    if path == "/user":
+    if path == "/user" or inventory:
         if writing:
             raise ValueError("invalid_arguments")
     elif creating:
@@ -61,11 +68,17 @@ def _api(token, path, payload=None):
         with build_opener(_NoRedirect).open(request, timeout=10) as response:
             if response.status != (201 if creating else 200):
                 raise WorkflowError(failure)
+            if require_scope:
+                scopes = response.headers.get_all("X-OAuth-Scopes", [])
+                if len(scopes) != 1 or "repo" not in {
+                    v.strip() for v in scopes[0].split(",")
+                }:
+                    raise WorkflowError("absence_unverified")
             body = response.read(MAX_BYTES + 1)
             if len(body) > MAX_BYTES:
                 raise WorkflowError(failure)
             data = json.loads(body)
-            if type(data) is not (list if branches else dict):
+            if type(data) is not (list if branches or inventory else dict):
                 raise WorkflowError(failure)
             return data
     except HTTPError as exc:

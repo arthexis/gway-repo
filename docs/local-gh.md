@@ -1,11 +1,11 @@
 # Local GitHub CLI admission
 
-This first increment supports **description edits only**, on a POSIX
+Local admission supports **description edits and private creation**, on a POSIX
 workstation with an interactive foreground terminal. No GWay Remote
 installation, OAuth grant from Remote or node registration is involved.
 Use a trusted checkout, interpreter and PATH. Only the existing reviewed
 personal account (arthexis, GitHub ID 780437) and the existing nine reviewed
-targets are eligible. This does not expand GitHub rights.
+targets are eligible for editing. Creation has a separate personal namespace policy below. This does not expand GitHub rights.
 
 ## Review and submit
 
@@ -50,7 +50,7 @@ unsupported versions. Identity comes from authenticated GET /user.
 After confirmation the executor obtains the credential again, checks
 identity and re-reads owner, repository ID, version, admin permission and
 archived state under a per-target reservation. GitHub can still deny a
-restricted credential. No scopes are requested. The only submission is a
+restricted credential. No scopes are requested. For description edits the only submission is a
 single description PATCH followed by an independent GET.
 
 ## Receipts and reconciliation
@@ -85,7 +85,7 @@ and PATCH. Use a single writer and reconcile unexpected readback.
 
 ## Follow-up boundaries
 
-Creation still needs trusted absence evidence beyond a 404. Visibility
+Visibility
 transitions require a separate approval policy and concurrency review.
 Publication remains disabled, including in the HTTP adapter. Do not expand
 the target list, use local confirmation for a service, or infer transport
@@ -111,3 +111,37 @@ exclude external writers. A timeout before acknowledgment, older receipt,
 missing evidence, changed ID, conflicting state or 404 cannot establish
 attribution. Leave it pending. Neither a matching description nor operator
 confirmation alone is sufficient.
+
+## Private creation
+
+Only the reviewed personal account can create an exact arthexis/name.
+Creation never grants follow-up editing, deployment, workflow or MCP rights.
+Use the same options on both calls. Explicit private visibility and the
+absent precondition are required. README initialization is the default.
+Add --no-auto-init to both calls for an empty repository.
+
+```console
+gway repo preview-repo arthexis/example --local-gh --action create --expected-state absent --visibility private -j
+gway repo create-repo arthexis/example --local-gh --expected-state absent --visibility private --request-id UUID --plan-digest DIGEST --expires-at EPOCH -j
+```
+
+The local preview, pre-confirmation check and final reserved check require
+an existing gh credential with the exact repo entry in GitHub's OAuth
+scope response, authenticated owner totals before and after listing, and a
+duplicate-free, owner-only inventory matching both public and private counts.
+Each traversal is bounded at 1000 repositories, ten per page. Missing
+counts, restricted tokens, missing scope evidence, incomplete pages,
+colliding names or any failed check block creation. A direct lookup must
+also return 404. Inventory contents and headers are never returned or
+persisted. There is no permission upgrade. This is point-in-time evidence,
+not a namespace lock. The one create-only POST is decisive for races.
+
+A verified 201 must match the account, name, description, admin authority
+and private visibility. Verify the immutable ID with a fresh GET and check
+README metadata or an empty branches list. Replay requires the original
+receipt and same live private ID. A 409, 422, timeout or unverifiable
+submission remains pending and cannot be adopted, retried or converted
+to an edit. Only a captured valid 201 followed by interrupted verification
+can be reconciled with `gway repo reconcile-create --local-gh` using the
+original arguments, two live observations, initialization check and fresh
+terminal confirmation. No new POST occurs during reconciliation.

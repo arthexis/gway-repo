@@ -60,7 +60,7 @@ def validate(operation: str, args: dict) -> dict:
             raise ValueError("invalid_arguments")
         values.setdefault("description", "")
         values.setdefault("auto_init", True)
-    elif args["repository"] not in _repositories():
+    elif action != "receipt" and args["repository"] not in _repositories():
         raise WorkflowError("repository_not_admitted")
     return values
 

@@ -257,11 +257,11 @@ def test_no_mcp_or_unsupported_operation_upgrade(local):
             }
         )
         assert reply["result"]["isError"]
-    for operation in ("create", "change_visibility"):
-        assert (
-            cli(operation, **args)["reason_code"]
-            == "repo.local_operation_not_supported"
-        )
+    assert cli("create", **args)["reason_code"] == "repo.invalid_arguments"
+    assert (
+        cli("change_visibility", **args)["reason_code"]
+        == "repo.local_operation_not_supported"
+    )
     local.gh.assert_not_called()
     local.confirm.assert_not_called()
     assert not local.writes

@@ -10,6 +10,8 @@ from .repo_contract import CLI_SCHEMAS
 from .repo_execution import _execute
 
 _SAFE = {
+    "absence_unverified",
+    "already_exists",
     "local_user_required",
     "local_gh_unavailable",
     "local_token_override",
@@ -198,3 +200,10 @@ def reconcile_update():
 
 
 reconcile_update.__gway_mutates__ = True
+
+
+def reconcile_create():
+    return _script("reconcile_create")
+
+
+reconcile_create.__gway_mutates__ = True

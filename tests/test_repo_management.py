@@ -474,3 +474,25 @@ def test_receipts_require_private_directory(tmp_path):
     tmp_path.chmod(0o755)
     with pytest.raises(PermissionError):
         Receipts(tmp_path)
+
+
+def test_read_pipe_only_binds_target(offline):
+    offline.side_effect = [response(USER), response(DATA)]
+    result = repo_operations.preview_repo(
+        {"repository": REPO, "principal": "ignored", "description": "ignored"},
+        action="update",
+        expected_id="77",
+        expected_version=STATE["state_version"],
+        description="",
+    )
+    assert result["proposed"] == {"description": ""}
+    assert "stale_state" not in result["blockers"]
+    assert "verified_operator_required" in result["blockers"]
+
+
+def test_read_pipe_rejects_conflicts(offline):
+    with pytest.raises(SystemExit):
+        repo_operations.inspect_repo({"repository": REPO}, repository="arthexis/gway")
+    with pytest.raises(SystemExit):
+        repo_operations.preview_repo(REPO, auto_init=True, no_auto_init=True)
+    offline.assert_not_called()

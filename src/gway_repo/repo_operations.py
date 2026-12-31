@@ -108,12 +108,43 @@ def _script(operation):
     return None
 
 
-def inspect_repo():
-    return _script("inspect")
+def _read(operation, targets, fields):
+    # GWay forwards typed producer results to parameterized project scripts.
+    # A directly installed console script calls the entry point with no args.
+    if not targets and not fields:
+        return _script(operation)
+    args = fields.copy()
+    if targets:
+        if len(targets) != 1 or "repository" in args:
+            raise SystemExit("repo.invalid_arguments")
+        target = targets[0]
+        args["repository"] = (
+            target.get("repository") if type(target) is dict else target
+        )
+    if "no_auto_init" in args:
+        if "auto_init" in args or args.pop("no_auto_init") is not True:
+            raise SystemExit("repo.invalid_arguments")
+        args["auto_init"] = False
+    number = args.get("expected_id")
+    if (
+        type(number) is str
+        and len(number) <= 19
+        and number.isascii()
+        and number.isdecimal()
+    ):
+        args["expected_id"] = int(number)
+    result = invoke(operation, args)
+    if "reason_code" in result:
+        raise SystemExit(json.dumps(result))
+    return result
 
 
-def preview_repo():
-    return _script("preview")
+def inspect_repo(*targets, **fields):
+    return _read("inspect", targets, fields)
+
+
+def preview_repo(*targets, **fields):
+    return _read("preview", targets, fields)
 
 
 def create_repo():

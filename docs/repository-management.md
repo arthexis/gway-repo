@@ -63,8 +63,11 @@ No switch, flag or environment variable enables them. MCP failures carry
 isError and bounded repo.* reason codes. CLI failures exit nonzero. GWay
 Core can append its own subprocess traceback on stderr and rejects -M
 for project scripts, including queries. Do not bypass that rejection.
-Use an explicit repository positional argument or named flag. The current
-project-script wrapper does not expose typed semantic pipe binding.
+Supply a repository positionally or by named flag. Reads also accept a
+single producer mapping with a repository field, for example
+`gway repo inspect-repo arthexis/gway-repo - repo inspect-repo -j`.
+Only the repository field is consumed. Multiple targets are rejected.
+Write operations never adapt an incoming mapping to an authorization.
 
 The internal executor is tested with offline fixtures only. A separately
 reviewed Remote integration must supply a trusted principal and node,

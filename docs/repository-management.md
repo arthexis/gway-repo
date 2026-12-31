@@ -42,7 +42,11 @@ use the numeric id and state_version from inspection for an update.
 {"action":"create","repository":"arthexis/example","expected_state":"absent","visibility":"private","auto_init":false}
 ```
 
-An existing name blocks creation. A 404 leaves absence uncertain.
+Outside the reviewed list, create previews perform no credential lookup or
+GitHub call. The plan reflects only the proposed name and inputs, and
+always reports unverified absence and missing authority. For an admitted
+target, an observed existing name blocks creation. A 404 leaves absence
+uncertain.
 A preview shows the before state, proposed values, consequences, unknowns,
 blockers, plan_digest and expires_at (Unix seconds, five minutes). It never
 queues work, claims a name, records a receipt or grants approval. Current
@@ -74,7 +78,11 @@ reviewed Remote integration must supply a trusted principal and node,
 recheck grants and issue operator-bound plans for the exact normalized
 inputs, policy, target, state and expiry. Creation also needs independent
 absence evidence. A visibility transition requires fresh, single-use,
-plan-bound approval in addition to acceptance. Returning to private cannot
+plan-bound approval in addition to acceptance. The executor rechecks the
+operator, node, grant and plan expiry after consuming approval. This does
+not lock GitHub or prevent external writers from changing the target
+between the check and submission. External concurrency control remains
+a prerequisite for publication. Returning to private cannot
 recall public forks or copies.
 
 A future deployment must provision one protected, durable receipt directory

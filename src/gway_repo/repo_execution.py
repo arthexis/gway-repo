@@ -106,6 +106,14 @@ def _execute(
     if reservation[0] != "new":
         return _replay(args, reservation, token)
 
+    def still_admitted():
+        return (
+            admission.permits(action, repo, args["plan_digest"], request) is True
+            and admission.principal == binding["operator"]
+            and admission.node == binding["node"]
+            and time.time() < expires
+        )
+
     def stop(status, reason, **fields):
         receipts.finish(request, status)
         return _outcome(args, status, reason, **fields)
@@ -127,16 +135,14 @@ def _execute(
         desired = snapshot["proposed"]
         if before and all(before[k] == v for k, v in desired.items()):
             return stop("unchanged", None, after=before)
-        if (
-            admission.permits(action, repo, args["plan_digest"], request) is not True
-            or time.time() >= expires
-        ):
+        if not still_admitted():
             return stop("denied", "admission_expired")
-        if (
-            action == "visibility"
-            and admission.consume_approval(args["plan_digest"], request) is not True
-        ):
-            return stop("denied", "transition_approval_required")
+        if action == "visibility":
+            if admission.consume_approval(args["plan_digest"], request) is not True:
+                return stop("denied", "transition_approval_required")
+            # Approval may block while a grant is revoked or the plan expires.
+            if not still_admitted():
+                return stop("denied", "admission_expired")
     except WorkflowError:
         receipts.finish(request, "rejected")
         raise

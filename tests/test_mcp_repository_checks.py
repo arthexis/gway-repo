@@ -91,7 +91,7 @@ def test_wrong_account_never_posts():
         result = invoke(
             "github_repo_preview",
             {
-                "repository": REPO,
+                "repository": "arthexis/gway-repo",
                 "action": "create",
                 "expected_state": "absent",
                 "visibility": "private",

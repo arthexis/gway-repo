@@ -496,3 +496,69 @@ def test_read_pipe_rejects_conflicts(offline):
     with pytest.raises(SystemExit):
         repo_operations.preview_repo(REPO, auto_init=True, no_auto_init=True)
     offline.assert_not_called()
+
+
+def test_unadmitted_create_preview_cannot_discover_existence(offline, monkeypatch):
+    monkeypatch.setattr(repo_admin.time, "time", lambda: 1900000000)
+    values = dict(CREATE, action="create", repository="arthexis/proposed")
+    replies = []
+    for upstream in (
+        response(dict(DATA, full_name="arthexis/private-name")),
+        http(404),
+    ):
+        offline.side_effect = [response(USER), upstream]
+        replies.append(call("preview", values))
+        assert repo_operations.preview_repo(**values) == replies[-1]
+        offline.assert_not_called()
+        repo_admin._credential.assert_not_called()
+    assert replies[0] == replies[1]
+    result = replies[0]
+    assert result["before"] is None
+    assert "private-name" not in json.dumps(result)
+    assert "repository_absence" in result["unknowns"]
+    assert set(result["blockers"]) == {
+        "verified_operator_required",
+        "target_authority_required",
+        "absence_unverified",
+    }
+    assert values["repository"] not in repo_admin._repositories()
+
+
+@pytest.mark.parametrize("change", ["expiry", "revoked", "operator", "node"])
+def test_recheck_after_approval(offline, admitted, monkeypatch, change):
+    public = dict(DATA, private=False, visibility="public")
+    before = repo_admin.state(REPO, public)
+    values = dict(
+        TARGET,
+        expected_version=before["state_version"],
+        expected_visibility="public",
+        visibility="private",
+    )
+    args = request("visibility", values, before)
+    clock = Mock(return_value=args["expires_at"] - 1)
+    monkeypatch.setattr("gway_repo.repo_execution.time.time", clock)
+    submit = Mock()
+    monkeypatch.setattr("gway_repo.repo_execution.submit", submit)
+    authority = admitted[0]
+
+    def consume(plan_digest, request_id):
+        if change == "expiry":
+            clock.return_value = args["expires_at"]
+        elif change == "revoked":
+            authority.permits.return_value = False
+        elif change == "operator":
+            authority.principal = "changed"
+        else:
+            authority.node = "changed"
+        return True
+
+    authority.consume_approval.side_effect = consume
+    offline.side_effect = [response(USER), response(public)]
+    result = _execute("change_visibility", args, *admitted)
+    authority.consume_approval.assert_called_once_with(
+        args["plan_digest"], args["request_id"]
+    )
+    assert result["status"] == "denied"
+    assert result["reason_code"] == "repo.admission_expired"
+    submit.assert_not_called()
+    assert offline.call_count == 2

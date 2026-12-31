@@ -206,8 +206,11 @@ def plan(values, before, expires_at, binding=None):
 
 def preview(args):
     values = validate("preview", args)
-    token = credential()
     repo = values["repository"]
+    if values["action"] == "create" and repo not in _repositories():
+        # A proposed name grants no right to discover a private repository.
+        return plan(values, None, int(time.time()) + TTL)
+    token = credential()
     if values["action"] == "create":
         try:
             _api(token, "/repos/" + repo)

@@ -15,6 +15,7 @@ authors = [
 dependencies = []
 
 [project.scripts]
+"repo.reconcile-create" = "gway_repo.repo_operations:reconcile_create"
 "repo.reconcile-update" = "gway_repo.repo_operations:reconcile_update"
 "repo.receipt-status" = "gway_repo.repo_operations:receipt_status"
 "repo.inspect-repo" = "gway_repo.repo_operations:inspect_repo"

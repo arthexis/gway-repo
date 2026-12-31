@@ -77,7 +77,7 @@ def _replay(args, receipt, token):
 def _execute(
     operation: str,
     args: dict,
-    admission: Admission | local_gh.ApprovedUpdate | None,
+    admission: Admission | local_gh.ApprovedWrite | None,
     receipts: Receipts | None,
 ):
     """No implicit local fallback for transport calls."""
@@ -92,14 +92,14 @@ def _execute(
             return _outcome(args, "denied", "publication_disabled")
         if not args["accept_consequences"]:
             return _outcome(args, "denied", "consequences_not_accepted")
-    local = isinstance(admission, local_gh.ApprovedUpdate)
+    local = isinstance(admission, local_gh.ApprovedWrite)
     if (
         not admission
         or admission.permits(action, repo, args["plan_digest"], request) is not True
     ):
         return _outcome(args, "denied", "verified_operator_required")
     if local:
-        if action != "update":
+        if action not in ("update", "create"):
             return _outcome(args, "denied", "local_operation_not_supported")
         binding = local_gh.binding()
     else:
@@ -152,9 +152,13 @@ def _execute(
 
     try:
         try:
-            before = read(token, repo)
+            before = (
+                local_gh._before(token, values)
+                if local and action == "create"
+                else read(token, repo)
+            )
         except WorkflowError as exc:
-            if action != "create" or str(exc) != "github_http_404":
+            if local or action != "create" or str(exc) != "github_http_404":
                 raise
             if admission.confirms_absence(repo) is not True:
                 return stop("denied", "absence_unverified")
@@ -185,6 +189,12 @@ def _execute(
         try:
             result = submit(token, values)
         except WorkflowError as exc:
+            if (
+                local
+                and action == "create"
+                and str(exc) in {"github_http_409", "github_http_422"}
+            ):
+                return _unknown(args)
             if str(exc) in {
                 "github_http_401",
                 "github_http_403",
@@ -198,9 +208,10 @@ def _execute(
         returned = state(repo, result)
         if local:
             if (
-                returned["id"] != args["expected_id"]
+                (action == "update" and returned["id"] != args["expected_id"])
                 or returned["description"] != args["description"]
-                or returned["visibility"] != before["visibility"]
+                or returned["visibility"]
+                != ("private" if action == "create" else before["visibility"])
                 or not returned["admin"]
                 or returned["archived"]
             ):

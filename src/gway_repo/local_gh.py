@@ -1,4 +1,4 @@
-"""Interactive local admission for description-only edits. No MCP entry point."""
+"""Interactive local admission for private creation and description edits. No MCP entry point."""
 
 import json
 import os
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from .mcp_create import _api
+from .mcp_create import _api, initialized, inventory_path
 from .mcp_workflows import WorkflowError
 from .repo_admin import OWNER_ID, TTL, digest, plan, read, validate, verify_owner
 from .repo_contract import EXECUTION
@@ -83,7 +83,8 @@ def binding():
 
 
 @dataclass(frozen=True)
-class ApprovedUpdate:
+class ApprovedWrite:
+    action: str
     uid: int
     repository: str
     plan_digest: str
@@ -91,7 +92,8 @@ class ApprovedUpdate:
 
     def permits(self, action, repository, plan_digest, request_id):
         return (
-            action == "update"
+            action == self.action
+            and action in ("create", "update")
             and self.uid == os.geteuid() == os.getuid()
             and (repository, plan_digest, request_id)
             == (self.repository, self.plan_digest, self.request_id)
@@ -102,7 +104,11 @@ def _confirm(snapshot, request_id):
     """Only a foreground terminal can confirm. Never read a flag or piped answer."""
     if not sys.stdin.isatty():
         return False
-    before = snapshot["before"]
+    before = snapshot["before"] or {
+        "id": None,
+        "visibility": "private",
+        "description": None,
+    }
     verb = snapshot.get("verb", "update")
     phrase = f"{verb} {snapshot['repository']} {snapshot['plan_digest'][:12]}"
     summary = {
@@ -112,7 +118,7 @@ def _confirm(snapshot, request_id):
         "repository_id": before["id"],
         "visibility": before["visibility"],
         "previous": before["description"],
-        "proposed": snapshot["proposed"]["description"],
+        "proposed": snapshot["proposed"],
         "request_id": request_id,
         "plan_digest": snapshot["plan_digest"],
         "expires_at": snapshot["expires_at"],
@@ -160,6 +166,7 @@ def _receipt(args):
     status, repo_id = row
     if status not in {
         "pending",
+        "created",
         "updated",
         "unchanged",
         "conflict",
@@ -184,10 +191,12 @@ def run(operation, args):
 
     if operation == "reconcile":
         return _reconcile(validate("update", args))
+    if operation == "reconcile_create":
+        return _reconcile(validate("create", args), "create")
     if operation == "receipt":
         return _receipt(validate("receipt", args))
-    if operation not in ("inspect", "preview", "update") or (
-        operation == "preview" and args.get("action") != "update"
+    if operation not in ("inspect", "preview", "update", "create") or (
+        operation == "preview" and args.get("action") not in ("update", "create")
     ):
         raise WorkflowError("local_operation_not_supported")
     values = validate(operation, args)
@@ -201,7 +210,9 @@ def run(operation, args):
             **read(token, repo),
         }
     if operation == "preview":
-        snapshot = plan(values, read(token, repo), int(time.time()) + TTL, binding())
+        snapshot = plan(
+            values, _before(token, values), int(time.time()) + TTL, binding()
+        )
         return {
             **snapshot,
             "account": binding(),
@@ -214,14 +225,16 @@ def run(operation, args):
     request = values["request_id"]
     if ledger:
         prior = ledger.lookup(
-            request, repo.lower(), digest([identity, "update", values])
+            request, repo.lower(), digest([identity, operation, values])
         )
         if prior[0] != "new":
             return _replay(values, prior, token)
     proposed = {k: v for k, v in values.items() if k not in EXECUTION}
-    proposed["action"] = "update"
+    proposed["action"] = operation
     expiry = values["expires_at"]
-    snapshot = plan(proposed, read(token, repo), expiry, identity)
+    snapshot = plan(proposed, _before(token, proposed), expiry, identity)
+    if operation == "create":
+        snapshot.update(verb="create", operation="create private repository")
     if (
         snapshot["blockers"]
         or snapshot["plan_digest"] != values["plan_digest"]
@@ -232,30 +245,35 @@ def run(operation, args):
         return _outcome(values, "denied", "local_confirmation_required")
     if time.time() >= expiry or identity != binding():
         return _outcome(values, "denied", "admission_expired")
-    approved = ApprovedUpdate(identity["uid"], repo, values["plan_digest"], request)
+    approved = ApprovedWrite(
+        operation, identity["uid"], repo, values["plan_digest"], request
+    )
     ledger = ledger or _ledger(create=True)
     with ledger.writer():
-        return _execute("update", values, approved, ledger)
+        return _execute(operation, values, approved, ledger)
 
 
-def _reconcile(values):
+def _reconcile(values, action="update"):
     """Only an attributed successful response can close a pending receipt."""
     from .repo_execution import _outcome, _unknown
 
     repo = values["repository"]
-    key = (values["request_id"], repo.lower(), digest([binding(), "update", values]))
+    key = (values["request_id"], repo.lower(), digest([binding(), action, values]))
     ledger = _ledger()
     if not ledger:
         return _unknown(values)
     try:
         with ledger.writer():
             evidence = ledger.acknowledged(key)
-            if not evidence or evidence[0] != values["expected_id"]:
+            if not evidence or (
+                action == "update" and evidence[0] != values["expected_id"]
+            ):
                 return _unknown(values)
             live = read(credential(), repo)
             if (
                 (live["id"], live["state_version"]) != evidence
                 or live["description"] != values["description"]
+                or (action == "create" and live["visibility"] != "private")
                 or not live["admin"]
                 or live["archived"]
             ):
@@ -272,15 +290,83 @@ def _reconcile(values):
             }
             if not _confirm(snapshot, key[0]):
                 return _unknown(values)
+            token = credential()
             if (
-                read(credential(), repo) != live
+                (
+                    action == "create"
+                    and not initialized(token, repo, values["auto_init"])
+                )
+                or read(token, repo) != live
                 or time.time() >= deadline
-                or digest([binding(), "update", values]) != key[2]
+                or digest([binding(), action, values]) != key[2]
             ):
                 return _unknown(values)
-            ledger.resolve(key, *evidence, "updated")
+            ledger.resolve(
+                key, *evidence, "created" if action == "create" else "updated"
+            )
             return _outcome(
-                values, "already_updated", None, after=live, reconciled=True
+                values,
+                "already_created" if action == "create" else "already_updated",
+                None,
+                after=live,
+                reconciled=True,
             )
     except (WorkflowError, OSError):
         return _unknown(values)
+
+
+def _counts(token):
+    user = _api(token, "/user", require_scope=True)
+    verify_owner(user)
+    counts = (user.get("public_repos"), user.get("owned_private_repos"))
+    if any(type(n) is not int or n < 0 for n in counts) or sum(counts) > 1000:
+        raise WorkflowError("absence_unverified")
+    return counts
+
+
+def _before(token, values):
+    repo = values["repository"]
+    if values["action"] != "create":
+        return read(token, repo)
+    # A restricted inventory cannot prove absence. Require existing full scope,
+    # stable account totals and a bounded complete, duplicate-free traversal.
+    counts = _counts(token)
+    names = set()
+    ids = set()
+    private = 0
+    for page in range(1, 102):
+        rows = _api(token, inventory_path(page))
+        if len(rows) > 10:
+            raise WorkflowError("absence_unverified")
+        for row in rows:
+            if type(row) != dict:
+                raise WorkflowError("absence_unverified")
+            verify_owner(row.get("owner"))
+            name = row.get("full_name")
+            number = row.get("id")
+            if (
+                type(name) != str
+                or not name.startswith("arthexis/")
+                or type(number) != int
+                or number <= 0
+                or type(row.get("private")) != bool
+                or number in ids
+                or name.lower() in names
+            ):
+                raise WorkflowError("absence_unverified")
+            names.add(name.lower())
+            ids.add(number)
+            private += row["private"]
+        if len(rows) < 10:
+            break
+    if (len(ids) - private, private) != counts or _counts(token) != counts:
+        raise WorkflowError("absence_unverified")
+    if repo.lower() in names:
+        raise WorkflowError("already_exists")
+    try:
+        _api(token, "/repos/" + repo)
+    except WorkflowError as exc:
+        if str(exc) == "github_http_404":
+            return None
+        raise
+    raise WorkflowError("already_exists")

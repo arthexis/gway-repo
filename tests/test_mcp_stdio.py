@@ -24,7 +24,7 @@ class McpStdioTests(unittest.TestCase):
         catalog = mcp_stdio.respond(
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
         )["result"]["tools"]
-        self.assertEqual(len(catalog), 24)
+        self.assertEqual(len(catalog), 25)
         self.assertTrue(
             {"map", "files", "symbols", "relations", "impact", "code"}
             <= {t["name"] for t in catalog}

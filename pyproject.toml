@@ -15,6 +15,7 @@ authors = [
 dependencies = []
 
 [project.scripts]
+"repo.auth-status" = "gway_repo.auth_status:main"
 gway-repo-mcp = "gway_repo.mcp_stdio:main"
 
 [project.optional-dependencies]

@@ -14,6 +14,16 @@ from .source import code_state
 from .symbols import symbols_state
 
 
+def auth_status() -> dict[str, object]:
+    """Check the current GitHub identity and known expiry without refreshing."""
+    from .auth_status import observe
+
+    return observe()
+
+
+auth_status.__gway_mutates__ = False
+
+
 def info(path: str = ".") -> dict[str, object]:
     """Return structured information about the Git repository containing path."""
     return repository_info(path)

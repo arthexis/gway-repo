@@ -386,3 +386,38 @@ GitHub API endpoints. Neither accepts shell commands, URLs or tokens.
   Raw paths, messages and logs stay private. An empty code list means
   unclassified. Treat matches as reported symptoms, including on third-party
   checks. The combined payment/spending code cannot identify which applies.
+
+## GitHub credential health
+
+Run `gway repo auth-status` in a discovered GWay Repo project, or add
+`-j` for JSON. Through GWay Remote, call the read-only
+`repo__github_auth_status` with normal node routing and no provider
+arguments. The local stdio name is `github_auth_status`. Each result
+describes the environment of the process running the operation. A local
+CLI result cannot establish the identity of a different node or service.
+GWay versions that wrap project scripts as potentially mutating may refuse
+`-M` before invocation. The operation itself only observes.
+
+The source is the first nonempty `GH_TOKEN`, then `GITHUB_TOKEN`, then
+the existing `gh` login, or `none`. Only this probe adds `--no-refresh`
+to `gh auth token -h github.com`. Failure, including an unsupported flag,
+stops there. No other credential is tried. One GET of GitHub's authenticated
+user endpoint checks the selected credential with a 10-second socket
+timeout, 256 KiB response limit and no redirects. There is no polling,
+rotation, storage of credentials or change to existing grants.
+
+* `observed_at` is the UTC probe time. Only a successful response matching
+  the reviewed account returns `healthy`, `login` and `account_id`.
+  This checks the user endpoint only. It cannot certify write permissions.
+  A GitHub App installation credential may work for a repository even if
+  this endpoint rejects it.
+* `unauthorized` (401 or account mismatch), `forbidden` (403),
+  `rate_limited` (429) and `unavailable` have bounded reason codes.
+  They establish no expiration date. Inspect the result's `status`.
+* Only a single valid `GitHub-Authentication-Token-Expiration` header
+  (YYYY-MM-DD HH:MM:SS UTC) from that verified response supplies
+  `expires_at` and `days_left` (whole days remaining, minimum zero).
+  `expiry` is `expiring` for a future date or `expired` at or past it,
+  independently of request success. Absent, duplicate, malformed or
+  unverified evidence gives `unknown` with null date and days. See
+  `expiry_reason`. Unknown never establishes a non-expiring credential.

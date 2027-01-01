@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import re
 import time
 from uuid import UUID
@@ -60,7 +61,11 @@ def validate(operation: str, args: dict) -> dict:
             raise ValueError("invalid_arguments")
         values.setdefault("description", "")
         values.setdefault("auto_init", True)
-    elif action != "receipt" and args["repository"] not in _repositories():
+    elif (
+        operation != "inspect"
+        and action != "receipt"
+        and args["repository"] not in _repositories()
+    ):
         raise WorkflowError("repository_not_admitted")
     return values
 
@@ -134,9 +139,47 @@ def read(token, repo):
     return state(repo, _api(token, "/repos/" + repo))
 
 
+def _readable(token, repo):
+    data = _api(token, "/repos/" + repo)
+    result = state(repo, data)
+    if data["permissions"].get("pull") is not True:
+        raise WorkflowError("github_read_not_verified")
+    return result
+
+
+def selected_read(repo, *, workflow_page=None, local_credential=None):
+    """One explicit target, one verified credential. Never a mutation grant."""
+    validate("inspect", {"repository": repo})
+    operation = "inspect" if workflow_page is None else "workflow_list"
+    verified_id = None
+    actor_id = None
+    outcome = "denied"
+    try:
+        token = (local_credential or credential)()
+        actor_id = OWNER_ID
+        metadata = _readable(token, repo)
+        verified_id = metadata["id"]
+        if workflow_page is None:
+            result = {"status": "inspected", "verified": True, **metadata}
+        else:
+            result = _api(token, "/repos/" + repo, workflow_page=workflow_page)
+            if _readable(token, repo)["id"] != verified_id:
+                raise WorkflowError("github_owner_mismatch")
+        outcome = "read"
+        return result
+    finally:
+        logging.getLogger(__name__).info(
+            "github_read operation=%s repository=%s repository_id=%s actor_id=%s outcome=%s",
+            operation,
+            repo,
+            verified_id,
+            actor_id,
+            outcome,
+        )
+
+
 def inspect(args):
-    repo = validate("inspect", args)["repository"]
-    return {"status": "inspected", "verified": True, **read(credential(), repo)}
+    return selected_read(validate("inspect", args)["repository"])
 
 
 def plan(values, before, expires_at, binding=None):

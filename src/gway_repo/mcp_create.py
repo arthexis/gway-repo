@@ -15,7 +15,7 @@ def inventory_path(page):
     return f"/user/repos?affiliation=owner&visibility=all&sort=full_name&direction=asc&per_page=10&page={page}"
 
 
-def _api(token, path, payload=None, *, require_scope=False):
+def _api(token, path, payload=None, *, require_scope=False, workflow_page=None):
     inventory = path in {inventory_path(i) for i in range(1, 102)}
     if require_scope and path != "/user":
         raise ValueError("invalid_arguments")
@@ -51,6 +51,19 @@ def _api(token, path, payload=None, *, require_scope=False):
             )
         ):
             raise ValueError("invalid_arguments")
+    if workflow_page is not None:
+        page, limit = workflow_page
+        if (
+            writing
+            or not path.startswith("/repos/")
+            or not re.fullmatch(TARGET["pattern"], path[7:])
+            or type(page) is not int
+            or type(limit) is not int
+            or not 1 <= page <= 50
+            or not 1 <= limit <= 50
+        ):
+            raise ValueError("invalid_arguments")
+        path += f"/actions/workflows?per_page={limit}&page={page}"
     method = "POST" if creating else "PATCH" if writing else "GET"
     request = Request(
         "https://api.github.com" + path,

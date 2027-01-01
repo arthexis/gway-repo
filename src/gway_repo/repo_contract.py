@@ -48,7 +48,7 @@ CLI_SCHEMAS = {
 }
 
 HELP = {
-    "inspect": "Inspect a reviewed GitHub repository and its state version.",
+    "inspect": "Inspect an explicit, verified owner repository and its state version.",
     "preview": "Preview create (expected_state=absent, visibility=private), update (expected_id, expected_version, description) or visibility (expected_id, expected_version, expected_visibility, visibility). No reservation or authorization.",
     "create": "Private creation only. Blocked pending verified Remote admission.",
     "update": "Change description only. Blocked pending verified Remote admission.",

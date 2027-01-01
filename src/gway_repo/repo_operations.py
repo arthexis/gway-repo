@@ -19,6 +19,7 @@ _SAFE = {
     "repository_not_admitted",
     "github_not_configured",
     "github_owner_mismatch",
+    "github_read_not_verified",
     "github_invalid_response",
     "github_unavailable",
     *(f"github_http_{code}" for code in (401, 403, 404, 409, 422, 429)),
@@ -74,6 +75,7 @@ def _invoke(operation, args, *, local):
                 "github_http_401",
                 "github_http_403",
                 "github_owner_mismatch",
+                "github_read_not_verified",
                 "repository_not_admitted",
             )
             else "unavailable",

@@ -12,7 +12,16 @@ from uuid import uuid4
 
 from .mcp_create import _api, initialized, inventory_path
 from .mcp_workflows import WorkflowError
-from .repo_admin import OWNER_ID, TTL, digest, plan, read, validate, verify_owner
+from .repo_admin import (
+    OWNER_ID,
+    TTL,
+    digest,
+    plan,
+    read,
+    selected_read,
+    validate,
+    verify_owner,
+)
 from .repo_contract import EXECUTION
 from .repo_receipts import Receipts
 
@@ -201,14 +210,12 @@ def run(operation, args):
         raise WorkflowError("local_operation_not_supported")
     values = validate(operation, args)
     repo = values["repository"]
-    token = credential()
     if operation == "inspect":
         return {
-            "status": "inspected",
-            "verified": True,
+            **selected_read(repo, local_credential=credential),
             "account": binding(),
-            **read(token, repo),
         }
+    token = credential()
     if operation == "preview":
         snapshot = plan(
             values, _before(token, values), int(time.time()) + TTL, binding()

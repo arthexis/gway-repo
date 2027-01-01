@@ -328,10 +328,13 @@ def test_noop_is_replayable(local):
 
 
 def test_no_implicit_local_scope(local):
-    for repo in ("elsewhere/name", "arthexis/new", "arthexis/.."):
+    for repo in ("elsewhere/name", "arthexis/new/sub", "arthexis/.."):
         assert "reason_code" in cli("inspect", repository=repo)
     assert "reason_code" in cli(
         "preview", action="update", **VALUES, principal="caller"
+    )
+    assert "reason_code" in cli(
+        "preview", action="update", **dict(VALUES, repository="arthexis/new")
     )
     local.gh.assert_not_called()
     assert not local.calls

@@ -25,8 +25,40 @@ gway repo preview-repo arthexis/example --action create --expected-state absent 
 | update-repo | repo__github_repo_update | expected_id, expected_version, description |
 | change-visibility | repo__github_repo_change_visibility | expected_id, expected_version, expected_visibility, visibility and explicit accept_consequences |
 
-Inspection and existing-target previews reuse the provider's reviewed
-repository list. Management does not change that list. Creation targets one
+### Explicit read access
+
+Only inspection and `repo__github_workflow_list` use explicit owner selection
+independently of the reviewed inventory. Supply one exact `arthexis/name`.
+There is no discovery, wildcard, alternate owner, ref, identity or token
+argument. The local CLI retains its existing `--local-gh` identity checks.
+MCP relies on its trusted launcher and the existing transport read boundary.
+The provider cannot identify a remote human from the GitHub login. Do not
+expose unbound stdio to untrusted callers.
+
+Each request selects the existing credential once without refresh, verifies
+`GET /user` as arthexis (780437), and requires a successful repository GET
+with the exact canonical full name, owner login and ID, positive repository
+ID and boolean `permissions.pull=true`. This applies even to inventory members.
+The workflow list additionally requires a successful Actions GET with the
+same credential and a second repository read confirming identity and access.
+The result is one page of metadata. No contents, logs or secrets are requested.
+The checks are point-in-time observations. They cannot exclude concurrent
+changes or certify any write permission. A 403 or 404 stops the operation
+without fallback, retry or inference of absence. The provider emits an INFO
+audit event for attempted reads with the operation, target, verified IDs when
+available and read outcome. Configure the host log sink for retention and
+correlate with operator records at the transport boundary.
+
+Existing-target mutation previews and writes retain their admission rules.
+Default run enumeration, workflow runs, dispatch, cancellation, other read
+policies and CI Base audit inventory are unchanged. Future Actions admission
+requires separately verified operator binding, action-specific risk review,
+exact workflow/ref/input approval, bounded receipts and reconciliation of
+uncertain outcomes. No change of read eligibility enables those actions.
+
+### Management policy
+
+Creation targets one
 explicit arthexis/name under the reviewed personal account. No arbitrary
 host, checkout, credential, identity or grant is accepted. The provider
 uses the existing credential with refresh suppressed, checks the account

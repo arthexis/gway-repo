@@ -10,7 +10,7 @@ import sys
 from functools import partial
 from importlib import import_module
 
-from .repo_contract import HELP, SCHEMAS
+from .repo_contract import HELP, SCHEMAS, TARGET
 from .repo_contract import required as required_fields
 
 
@@ -188,9 +188,9 @@ TOOLS.extend(
         ),
         _github_tool(
             "github_workflow_list",
-            "Page through GitHub Actions workflow definitions.",
+            "List workflows for one explicitly selected, verified owner repository.",
             {
-                "repository": _REPOSITORY,
+                "repository": TARGET,
                 "page": {**_NUMBER, "maximum": 50, "default": 1},
                 "limit": {**_NUMBER, "maximum": 50, "default": 20},
             },
@@ -433,6 +433,8 @@ _WORKFLOW_INPUT_ERRORS = frozenset(
 _WORKFLOW_UPSTREAM_ERRORS = frozenset(
     (
         "github_not_configured",
+        "github_owner_mismatch",
+        "github_read_not_verified",
         "github_http_401",
         "github_http_403",
         "github_http_404",

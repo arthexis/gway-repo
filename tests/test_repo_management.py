@@ -19,7 +19,7 @@ DATA = {
     "id": 77,
     "owner": USER,
     "full_name": REPO,
-    "permissions": {"admin": True},
+    "permissions": {"admin": True, "pull": True},
     "description": "old",
     "private": True,
     "archived": False,

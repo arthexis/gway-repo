@@ -10,7 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .auth import github_token
-from .mcp_workflows import WorkflowError, _allowed, _positive, _request, runs
+from .mcp_workflows import WorkflowError, _allowed, _positive, runs
 
 MAX_INPUTS = 10
 MAX_INPUT_LENGTH = 200
@@ -42,16 +42,20 @@ def _reference(value):
 
 
 def workflow_list(args):
-    repository = _arguments(args, ("repository",), ("page", "limit"))
+    from .repo_admin import selected_read
+
+    if type(args) is not dict or set(args) - {"repository", "page", "limit"}:
+        raise ValueError("invalid_arguments")
+    repository = args.get("repository")
     page = _positive(args.get("page", 1), 50)
     limit = _positive(args.get("limit", 20), 50)
-    data = _request(repository, "workflows", {"per_page": limit, "page": page})
+    data = selected_read(repository, workflow_page=(page, limit))
     items, total = data.get("workflows"), data.get("total_count")
     if (
         type(total) is not int
         or total < 0
         or not isinstance(items, list)
-        or len(items) > limit
+        or len(items) > min(limit, total)
     ):
         raise WorkflowError("github_invalid_response")
     workflows = []
@@ -59,6 +63,11 @@ def workflow_list(args):
         if (
             type(item) is not dict
             or type(item.get("id")) is not int
+            or not 0 < item["id"] < 2**63
+            or any(
+                item.get(key) is not None and type(item[key]) is not str
+                for key in ("path", "html_url")
+            )
             or not isinstance(item.get("name"), str)
             or not isinstance(item.get("state"), str)
         ):

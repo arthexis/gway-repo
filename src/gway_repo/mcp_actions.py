@@ -1,6 +1,6 @@
 """Bounded GitHub Actions control using the existing MCP GitHub token and scopes.
 
-This module only calls GitHub's Actions API. It never performs node deployment,
+This module uses the GitHub API for Actions and identity checks. It never performs node deployment,
 SSH, shell execution, or alters workflow YAML.
 """
 
@@ -10,7 +10,14 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .auth import github_token
-from .mcp_workflows import WorkflowError, _allowed, _positive, runs
+from .mcp_workflows import (
+    CI_BASE,
+    WorkflowError,
+    _actions_allowed,
+    _allowed,
+    _positive,
+    runs,
+)
 
 MAX_INPUTS = 10
 MAX_INPUT_LENGTH = 200
@@ -18,14 +25,14 @@ _REF = re.compile(r"^[A-Za-z0-9_./-]{1,200}$")
 _INPUT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,63}$")
 
 
-def _arguments(args, required, optional=()):
+def _arguments(args, required, optional=(), *, admission=_allowed):
     if (
         type(args) is not dict
         or not set(required) <= set(args)
         or set(args) - set(required) - set(optional)
     ):
         raise ValueError("invalid_arguments")
-    return _allowed(args["repository"])
+    return admission(args["repository"])
 
 
 def _reference(value):
@@ -90,7 +97,9 @@ def workflow_list(args):
 
 def workflow_health(args):
     """Report only the sampled latest runs, never claim complete CI coverage."""
-    repository = _arguments(args, ("repository",), ("branch", "limit"))
+    repository = _arguments(
+        args, ("repository",), ("branch", "limit"), admission=_actions_allowed
+    )
     limit = _positive(args.get("limit", 10), 20)
     query = {"repository": repository, "limit": limit, "page": 1}
     if "branch" in args:
@@ -143,11 +152,64 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+# Reviewed arthexis/ci-base#30. Updating this pin requires another review.
+_AUDIT_HEAD = "7983b3304ceaaa8a9b177c560b9ca2bd6673b16a"
+_AUDIT_FILE = "audit-triggers.yml"
+
+
+def _verify_audit(token, workflow_id):
+    from .mcp_read import _get_with_token
+
+    def read(path):
+        result = _get_with_token(CI_BASE, path, None, token)
+        if type(result) is not dict:
+            raise WorkflowError("github_invalid_response")
+        return result
+
+    repo = read("")
+    if (
+        repo.get("full_name") != CI_BASE
+        or type(repo.get("id")) is not int
+        or repo["id"] != 1360205041
+        or repo.get("default_branch") != "main"
+    ):
+        raise WorkflowError("github_repository_mismatch")
+    workflow = read("actions/workflows/" + _AUDIT_FILE)
+    if (
+        type(workflow.get("id")) is not int
+        or workflow["id"] != workflow_id
+        or workflow.get("path") != ".github/workflows/" + _AUDIT_FILE
+        or workflow.get("state") != "active"
+    ):
+        raise WorkflowError("github_workflow_mismatch")
+    ref = read("git/ref/heads/main")
+    commit = ref.get("object")
+    if (
+        ref.get("ref") != "refs/heads/main"
+        or type(commit) is not dict
+        or commit.get("type") != "commit"
+        or commit.get("sha") != _AUDIT_HEAD
+    ):
+        raise WorkflowError("github_ref_mismatch")
+
+
 def _post(repository, path, payload, expected_status):
-    _allowed(repository)
+    if repository == CI_BASE:
+        match = re.fullmatch(r"workflows/([1-9][0-9]{0,18})/dispatches", path)
+        if (
+            not match
+            or payload != {"ref": "main", "inputs": {}}
+            or expected_status != 204
+        ):
+            raise ValueError("repository_not_allowed")
+    else:
+        _allowed(repository)
     token = github_token()
     if not token:
         raise WorkflowError("github_not_configured")
+    if repository == CI_BASE:
+        _verify_audit(token, int(match[1]))
+        path = "workflows/" + _AUDIT_FILE + "/dispatches"
     request = Request(
         "https://api.github.com/repos/" + repository + "/actions/" + path,
         data=json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"),
@@ -178,7 +240,12 @@ def _post(repository, path, payload, expected_status):
 
 
 def workflow_dispatch(args):
-    repository = _arguments(args, ("repository", "workflow_id", "ref"), ("inputs",))
+    repository = _arguments(
+        args,
+        ("repository", "workflow_id", "ref"),
+        ("inputs",),
+        admission=_actions_allowed,
+    )
     workflow_id = _positive(args["workflow_id"], 10**18)
     ref = _reference(args["ref"])
     # A caller-selected workflow from an unreviewed branch could execute on
@@ -189,6 +256,7 @@ def workflow_dispatch(args):
     inputs = args.get("inputs", {})
     if (
         type(inputs) is not dict
+        or (repository == CI_BASE and inputs)
         or len(inputs) > MAX_INPUTS
         or any(
             type(k) is not str

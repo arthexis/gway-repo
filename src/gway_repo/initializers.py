@@ -89,11 +89,16 @@ def inspect_file(path, expected, provider, files):
     # Snapshot entries are leaf nodes, including symlinks and submodules.
     parts = path.split("/")
     for name in files:
-        if name != path and name.casefold() == path.casefold():
-            return "conflict"
-        if name.startswith(path + "/") or name in [
-            "/".join(parts[:i]) for i in range(1, len(parts))
-        ]:
+        if name == path:
+            continue
+        # Reject aliases of any shared directory, even for unrelated leaves.
+        for wanted, actual in zip(parts, name.split("/"), strict=False):
+            if wanted.casefold() != actual.casefold():
+                break
+            if wanted != actual:
+                return "conflict"
+        else:
+            # One leaf would need to become a directory.
             return "conflict"
     if path not in files:
         return "missing"
@@ -193,6 +198,12 @@ def rules(snapshot, ready):
     }
 
 
+class ObservedFile(TypedDict):
+    mode: Literal["100644", "100755", "120000", "160000"]
+    sha256: str
+    text: NotRequired[str]
+
+
 class Snapshot(TypedDict):
     repository: str
     id: int
@@ -200,13 +211,52 @@ class Snapshot(TypedDict):
     branch: str
     head: str | None
     origin: Literal["created", "existing"]
-    files: dict[str, dict]
+    files: dict[str, ObservedFile]
     permissions: list[str]
     prerequisites: list[str]
     creation: NotRequired[dict]
     uncertain: NotRequired[bool]
     rulesets: NotRequired[list[dict]]
     run: NotRequired[dict]
+
+
+def validate_target(snapshot):
+    repo = snapshot["repository"]
+    require(
+        type(repo) is str
+        and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo)
+        and repo.split("/")[1] not in (".", "..")
+    )
+    require(type(snapshot["id"]) is int and snapshot["id"] > 0)
+    require(
+        type(snapshot["branch"]) is str
+        and re.fullmatch(r"[\w.-]+", snapshot["branch"], re.ASCII)
+    )
+    branch = snapshot["branch"]
+    require(
+        not branch.startswith((".", "-"))
+        and not branch.endswith((".", ".lock"))
+        and ".." not in branch
+    )
+    head = snapshot["head"]
+    require(head is None or (type(head) is str and re.fullmatch("[0-9a-f]{40}", head)))
+
+
+def select(initializers, profile, provider):
+    require(
+        type(initializers) is list
+        and initializers
+        and all(type(i) is str and i in REGISTRY for i in initializers)
+    )
+    require(len(set(initializers)) == len(initializers))
+    selected = [REGISTRY[i] for i in initializers]
+    require(all(profile in m.profiles for m in selected))
+    require(
+        (type(provider) is str and re.fullmatch("[a-z][a-z0-9_-]{0,62}", provider))
+        if ANS in selected
+        else provider is None
+    )
+    return selected
 
 
 def plan(
@@ -230,28 +280,12 @@ def plan(
         ),
         ("creation", "run", "rulesets", "uncertain"),
     )
+    validate_target(snapshot)
+    require(
+        snapshot["visibility"] == "private"
+        and snapshot["origin"] in ("created", "existing")
+    )
     repo = snapshot["repository"]
-    require(
-        type(repo) is str
-        and re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo)
-        and repo.split("/")[1] not in (".", "..")
-    )
-    require(
-        type(snapshot["id"]) is int
-        and snapshot["id"] > 0
-        and snapshot["visibility"] == "private"
-    )
-    require(snapshot["origin"] in ("created", "existing"))
-    require(
-        type(snapshot["branch"]) is str
-        and re.fullmatch(r"[\w.-]+", snapshot["branch"], re.ASCII)
-    )
-    branch = snapshot["branch"]
-    require(
-        not branch.startswith((".", "-"))
-        and not branch.endswith((".", ".lock"))
-        and ".." not in branch
-    )
     files = snapshot["files"]
     require(
         type(files) is dict
@@ -260,28 +294,12 @@ def plan(
             for p in files
         )
     )
-    head = snapshot["head"]
-    require(
-        (head is None and not files)
-        or (type(head) is str and re.fullmatch("[0-9a-f]{40}", head))
-    )
+    require(snapshot["head"] is not None or not files)
     for key in ("permissions", "prerequisites"):
         require(
             type(snapshot[key]) is list and all(type(x) is str for x in snapshot[key])
         )
-    require(
-        type(initializers) is list
-        and initializers
-        and all(type(i) is str and i in REGISTRY for i in initializers)
-    )
-    require(len(set(initializers)) == len(initializers))
-    selected = [REGISTRY[i] for i in initializers]
-    require(all(profile in m.profiles for m in selected))
-    require(
-        (type(provider) is str and re.fullmatch("[a-z][a-z0-9_-]{0,62}", provider))
-        if ANS in selected
-        else provider is None
-    )
+    selected = select(initializers, profile, provider)
     require(
         set(snapshot["permissions"])
         <= {
@@ -410,6 +428,10 @@ def preview_initializers(*, specification: str):
             base64.b64decode(specification, validate=True).decode("utf-8"),
             object_pairs_hook=unique,
         )
+        if type(data) is dict and "schema" in data:
+            from .initializer_evidence import simulate
+
+            return simulate(data)
         fields(data, ("snapshot", "initializers", "profile"), ("provider",))
         return plan(**data)
     except (TypeError, ValueError, RecursionError, OverflowError):

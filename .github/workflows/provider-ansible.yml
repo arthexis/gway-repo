@@ -13,7 +13,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Validate Ansibler pin and scan committed playbooks
+        run: |
+          set -eu
+          pin=$(cat bootstrap/ANSIBLER.REVISION)
+          source_dir="$RUNNER_TEMP/ansibler-source"
+          git init -q "$source_dir"
+          git -C "$source_dir" fetch --depth=1 https://github.com/arthexis/ansibler.git "$pin"
+          git -C "$source_dir" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$pin"
+          for file in controller.sh controller_probe.py run-playbook.sh; do
+            cmp "bootstrap/$file" "$source_dir/bootstrap/$file"
+          done
+          python -m venv "$RUNNER_TEMP/ansibler-lint"
+          "$RUNNER_TEMP/ansibler-lint/bin/python" -m pip install "$source_dir"
+          "$RUNNER_TEMP/ansibler-lint/bin/ansibler" check .
       - run: python -m pip install ansible-core
-      - run: ansible-playbook -i localhost, --syntax-check ansible/provider.yml
+      - name: Syntax through native controller
+        shell: bash
+        run: |
+          set -o pipefail
+          sh bootstrap/run-playbook.sh -i localhost, --syntax-check ansible/provider.yml 2>&1 | tee "$RUNNER_TEMP/repo-native.log"
+          grep -F 'Ansible controller source=installed core=' "$RUNNER_TEMP/repo-native.log"
       - name: Exercise publication preflight only in a disposable home
         run: PYTHONPATH=src python tests/ci_publication_guard.py

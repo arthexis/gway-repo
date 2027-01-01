@@ -438,6 +438,26 @@ def _supervise(root, action, revision, checkout, command):
         return result
 
 
+def _publication_controller(checkout, revision):
+    # The existing owner, exact checkout and enclosing publication lock
+    # remain the authority. Verify the committed helper bytes before use.
+    for relative in (
+        "bootstrap/controller.sh",
+        "bootstrap/controller_probe.py",
+        "bootstrap/run-playbook.sh",
+    ):
+        path = checkout / relative
+        require(path.is_file() and path.resolve(strict=True) == path)
+        require(
+            subprocess.check_output(
+                ["git", "-C", str(checkout), "show", revision + ":" + relative],
+                timeout=20,
+            )
+            == path.read_bytes()
+        )
+    return checkout / "bootstrap/run-playbook.sh"
+
+
 def main(args):
     root = Path.home() / ".local/share/gway-repo"
     require(os.geteuid() != 0)
@@ -463,7 +483,8 @@ def main(args):
             and os.uname().nodename.split(".")[0] == "gway-001"
         )
         command = [
-            "ansible-playbook",
+            "/bin/sh",
+            str(_publication_controller(checkout, revision)),
             "-i",
             "localhost,",
             str(checkout / "ansible/provider.yml"),

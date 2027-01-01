@@ -294,6 +294,35 @@ The Actions and repository-control adapters are now staged in a separate migrati
 verified and an operator-approved rollback is available.**
 
 
+### CI Base audit exception
+
+Workflow listing retains the [explicit owner checks](docs/repository-management.md#explicit-read-access).
+Explicit Actions runs, health and status queries admit only the additional
+repository `arthexis/ci-base`. Default run fan-out, owner-scoped diagnostics,
+branch rules, commit checks and repository administration keep their existing
+policies. Cancellation remains denied for CI Base.
+
+Use the numeric ID returned by `repo__github_workflow_list` for the active
+`.github/workflows/audit-triggers.yml`. Only `ref=main` with omitted or empty
+inputs is eligible for `repo__github_workflow_dispatch`. The existing execute
+boundary and GitHub credential selection still apply. With that same credential
+the provider verifies repository ID 1360205041, canonical name, default branch,
+active workflow ID and path, and the reviewed main commit
+`7983b3304ceaaa8a9b177c560b9ca2bd6673b16a` (CI Base #30). Missing read access
+or a changed head blocks submission. Review any pin update separately.
+
+The single POST uses the fixed workflow filename. GitHub dispatch takes a
+branch name and offers no atomic head precondition. A concurrent change after
+preflight remains possible. Acceptance does not confirm execution. Check the
+resulting run and head SHA before relying on the report. Never automatically
+retry an uncertain submission.
+
+Availability on gway-001 requires a separately approved release and official
+deployment of the pinned GWay Repo provider. Verify the installed revision and
+read-only listing before considering an independently authorized dispatch.
+No direct node edits, credential expansion or new scopes are required by this
+catalog change.
+
 ### Read-only workflow query errors
 
 `repo__github_workflow_runs` accepts a page size of 1–20 (default 10)

@@ -12,6 +12,7 @@ MAX_BYTES = 256 * 1024
 _REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 # Remote is deployed separately from the appliance TARGETS registry.
 SELF_REPOSITORY = "arthexis/gway-remote"
+CI_BASE = "arthexis/ci-base"
 
 
 def _repositories():
@@ -41,6 +42,11 @@ def _allowed(repository):
     return repository
 
 
+def _actions_allowed(repository):
+    # Only explicit Actions queries. Keep default fan-out and admin admission intact.
+    return CI_BASE if repository == CI_BASE else _allowed(repository)
+
+
 def _positive(value, maximum):
     if type(value) is not int or not 1 <= value <= maximum:
         raise ValueError("invalid_number")
@@ -48,6 +54,13 @@ def _positive(value, maximum):
 
 
 def _request(repository, path, params=None, *, binary=False):
+    if repository == CI_BASE and not binary:
+        from .mcp_read import _get_authorized
+
+        data = _get_authorized(CI_BASE, "actions/" + path, params)
+        if type(data) is not dict:
+            raise WorkflowError("github_invalid_response")
+        return data
     _allowed(repository)
     token = github_token()
     if not token:
@@ -132,7 +145,7 @@ def runs(args):
     )
     repos = [args["repository"]] if "repository" in args else _repositories()
     for repo in repos:
-        _allowed(repo)
+        _actions_allowed(repo)
     params = {"per_page": limit, "page": page}
     for key in ("branch", "event"):
         if key in args:

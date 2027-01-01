@@ -1,0 +1,14 @@
+name: Exploratory Python compatibility
+
+# Manual-only forward testing; do not require on pull requests.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exploratory:
+    uses: ./.github/workflows/python-compatibility.yml
+    with:
+      test-python-versions: '["3.14"]'

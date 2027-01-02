@@ -529,9 +529,8 @@ def respond(request):
                 "result": _workflow_read_error(exc),
             }
         result = {"content": [{"type": "text", "text": payload}]}
-        if (
-            (name in _REPO_OPERATIONS and "reason_code" in data)
-            or (name == "github_workflow_dispatch" and data.get("accepted") is not True)
+        if (name in _REPO_OPERATIONS and "reason_code" in data) or (
+            name == "github_workflow_dispatch" and data.get("accepted") is not True
         ):
             result["isError"] = True
     else:

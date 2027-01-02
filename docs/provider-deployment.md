@@ -129,3 +129,27 @@ intent, direct Git workspace writers, uncoordinated Ansible, registry
 publication, process supervision and detached effects remain independent
 requirements. The observation is local to the holding process. It is not
 an authenticated cross-process receipt or permission for a backup.
+
+## Provider registration migration (#1403 in GWay Remote)
+
+GWay Repo's current publication transaction and GitHub credential boundaries
+remain unchanged. The Ansibler migration is tracked in the shared migration
+inventory; the product-owned provider registration is a separate qualified
+step of that same installation lifecycle.
+
+The exact tool descriptor is available offline from the source tree:
+
+```sh
+PYTHONPATH=src python3 -B -m gway_repo.provider_descriptor
+```
+
+It is derived from the same catalog as the current MCP provider, including
+read/execute classifications and argument schema constraints. The output is
+not a complete Rust manifest or a live registration. In particular, numeric
+bounds, defaults and unique array constraints must be preserved; do not
+discard unsupported keywords to make a narrower validator accept the
+descriptor. Integrate the existing product-owned
+`gway.remote.provider_register` module only after the local registration
+contract and stable artifact custody are independently verified. Until then,
+the descriptor never changes the registry, credential scope, runner or
+publication path.

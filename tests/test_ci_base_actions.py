@@ -147,7 +147,12 @@ def test_unavailable_and_unknown_never_retry(transport):
     get.side_effect = [META, WORKFLOW, REF]
     post.side_effect = TimeoutError("private")
     reply = call("dispatch", ARGS)
-    assert "error" in reply and "private" not in str(reply)
+    assert reply["result"]["isError"] is True and "private" not in str(reply)
+    receipt = json.loads(reply["result"]["content"][0]["text"])
+    assert receipt["outcome"] == "unknown"
+    assert receipt["accepted"] is None
+    assert receipt["execution_verified"] is False
+    assert receipt["retry_automatically"] is False
     post.assert_called_once()
 
 

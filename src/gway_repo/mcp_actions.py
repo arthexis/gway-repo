@@ -147,6 +147,10 @@ def workflow_health(args):
     }
 
 
+class _PreflightError(WorkflowError):
+    """A CI Base read-side admission check failed before submission."""
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -208,7 +212,12 @@ def _post(repository, path, payload, expected_status):
     if not token:
         raise WorkflowError("github_not_configured")
     if repository == CI_BASE:
-        _verify_audit(token, int(match[1]))
+        try:
+            _verify_audit(token, int(match[1]))
+        except WorkflowError as exc:
+            # Preserve the existing pre-submission refusal at the MCP boundary.
+            # This is not a rejected/ambiguous POST.
+            raise _PreflightError(str(exc)) from None
         path = "workflows/" + _AUDIT_FILE + "/dispatches"
     request = Request(
         "https://api.github.com/repos/" + repository + "/actions/" + path,
@@ -267,19 +276,42 @@ def workflow_dispatch(args):
         )
     ):
         raise ValueError("invalid_inputs")
-    _post(
-        repository,
-        "workflows/" + str(workflow_id) + "/dispatches",
-        {"ref": ref, "inputs": inputs},
-        204,
-    )
-    return {
+    receipt = {
         "source": "github_live",
         "repository": repository,
         "workflow_id": workflow_id,
         "ref": ref,
-        "accepted": True,
         "execution_verified": False,
+    }
+    try:
+        _post(
+            repository,
+            "workflows/" + str(workflow_id) + "/dispatches",
+            {"ref": ref, "inputs": inputs},
+            204,
+        )
+    except _PreflightError:
+        raise
+    except WorkflowError as exc:
+        # Never echo headers, response bodies, exception text or inputs.
+        known = {
+            "github_not_configured": "not_submitted",
+            **{
+                "github_http_" + str(code): "rejected"
+                for code in (401, 403, 404, 409, 422, 429)
+            },
+        }
+        outcome = known.get(str(exc), "unknown")
+        return {
+            **receipt,
+            "accepted": None if outcome == "unknown" else False,
+            "outcome": outcome,
+            "error": str(exc) if outcome != "unknown" else "github_result_unknown",
+            "retry_automatically": False,
+        }
+    return {
+        **receipt,
+        "accepted": True,
         "note": "Accepted by GitHub; check runs for the resulting workflow execution",
     }
 

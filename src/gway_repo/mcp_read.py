@@ -28,10 +28,14 @@ def _get(repository, path, params=None):
 
 def _get_authorized(repository, path, params=None):
     """Internal GET transport; callers must enforce operation-specific policy."""
-    token = github_token()
+    return _get_with_token(repository, path, params, github_token())
+
+
+def _get_with_token(repository, path, params, token):
+    """Bounded no-redirect GET with the credential selected for this operation."""
     if not token:
         raise WorkflowError("github_not_configured")
-    url = "https://api.github.com/repos/" + repository + "/" + path
+    url = "https://api.github.com/repos/" + repository + ("/" + path if path else "")
     if params:
         url += "?" + urlencode(params)
     req = Request(

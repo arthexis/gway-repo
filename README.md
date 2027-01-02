@@ -294,6 +294,45 @@ The Actions and repository-control adapters are now staged in a separate migrati
 verified and an operator-approved rollback is available.**
 
 
+### CI Base audit exception
+
+Workflow listing retains the [explicit owner checks](docs/repository-management.md#explicit-read-access).
+Explicit Actions runs, health and status queries admit only the additional
+repository `arthexis/ci-base`. Default run fan-out, owner-scoped diagnostics,
+branch rules, commit checks and repository administration keep their existing
+policies. Cancellation remains denied for CI Base.
+
+Use the numeric ID returned by `repo__github_workflow_list` for the active
+`.github/workflows/audit-triggers.yml`. Only `ref=main` with omitted or empty
+inputs is eligible for `repo__github_workflow_dispatch`. The existing execute
+boundary and GitHub credential selection still apply. With that same credential
+the provider verifies repository ID 1360205041, canonical name, default branch,
+active workflow ID and path, and the reviewed main commit
+`7983b3304ceaaa8a9b177c560b9ca2bd6673b16a` (CI Base #30). Missing read access
+or a changed head blocks submission. Review any pin update separately.
+
+The single POST uses the fixed workflow filename. GitHub dispatch takes a
+branch name and offers no atomic head precondition. A concurrent change after
+preflight remains possible. Acceptance does not confirm execution. Check the
+resulting run and head SHA before relying on the report. Never automatically
+retry an uncertain submission.
+
+Availability on gway-001 requires a separately approved release and official
+deployment of the pinned GWay Repo provider. Verify the installed revision and
+read-only listing before considering an independently authorized dispatch.
+No direct node edits, credential expansion or new scopes are required by this
+catalog change.
+
+### Read-only workflow query errors
+
+`repo__github_workflow_runs` accepts a page size of 1–20 (default 10)
+and pages 1–50. Use the advertised filters and pagination metadata; a bounded
+page is not evidence that no other runs exist. Invalid input and known GitHub
+API failures return MCP tool errors (`isError: true`) with fixed reason codes
+such as `invalid_number`, `repository_not_allowed` or `github_http_403`.
+They never return a successful empty list, expose upstream response bodies or
+retry automatically. Workflow dispatch and cancellation semantics are unchanged.
+
 ### Diagnose workflow failures without build logs
 
 `repo__github_workflow_errors` accepts a repository, workflow run ID, optional
@@ -360,14 +399,11 @@ GWay Remote discovers these tools from the pinned provider catalog after a
 separate rollout. They use the existing node GitHub credential and fixed
 GitHub API endpoints. Neither accepts shell commands, URLs or tokens.
 
-* `repo__github_repo_create` requires execute access. For example,
-  `{"repository":"arthexis/example","description":"Experimental tool"}`
-  creates a private repository with a README. Use `"visibility":"public"`
-  only for an explicitly public project and `"auto_init":false` for an empty
-  repository. The credential must match the reviewed personal account and
-  have creation rights. Creation never edits an existing repository. After
-  an unknown outcome or transport failure, verify the exact repository on
-  GitHub before considering a retry.
+* `repo__github_repo_create` now requires explicit private visibility and a
+  reviewed plan. **MCP administration writes remain blocked.** The standalone
+  CLI supports explicitly confirmed [local description edits](docs/local-gh.md)
+  with the stored GitHub CLI identity and no Remote installation. This intentionally breaks the old creator.
+  See [repository management](docs/repository-management.md) before rollout.
 * `repo__github_check_annotations` is read-only. For example,
   `{"repository":"arthexis/example","check_run_id":123,"page":1,"limit":20}`
   returns indexed levels and diagnostic codes for one check, including
@@ -376,3 +412,40 @@ GitHub API endpoints. Neither accepts shell commands, URLs or tokens.
   Raw paths, messages and logs stay private. An empty code list means
   unclassified. Treat matches as reported symptoms, including on third-party
   checks. The combined payment/spending code cannot identify which applies.
+
+## GitHub credential health
+
+Run `gway repo auth-status` in a discovered GWay Repo project, or add
+`-j` for JSON. Through GWay Remote, call the read-only
+`repo__github_auth_status` with normal node routing and no provider
+arguments. The local stdio name is `github_auth_status`. Each result
+describes the environment of the process running the operation. A local
+CLI result cannot establish the identity of a different node or service.
+GWay versions that wrap project scripts as potentially mutating may refuse
+`-M` before invocation. The operation itself only observes.
+
+The source is the first nonempty `GH_TOKEN`, then `GITHUB_TOKEN`, then
+the existing `gh` login, or `none`. Only this probe adds `--no-refresh`
+to `gh auth token -h github.com`. Failure, including an unsupported flag,
+stops there. No other credential is tried. One GET of GitHub's authenticated
+user endpoint checks the selected credential with a 10-second socket
+timeout, 256 KiB response limit and no redirects. There is no polling,
+rotation, storage of credentials or change to existing grants.
+
+* `observed_at` is the UTC probe time. Only a successful response matching
+  the reviewed account returns `healthy`, `login` and `account_id`.
+  This checks the user endpoint only. It cannot certify write permissions.
+  A GitHub App installation credential may work for a repository even if
+  this endpoint rejects it.
+* `unauthorized` (401 or account mismatch), `forbidden` (403),
+  `rate_limited` (429) and `unavailable` have bounded reason codes.
+  They establish no expiration date. Inspect the result's `status`.
+* Only a single valid `GitHub-Authentication-Token-Expiration` header
+  (YYYY-MM-DD HH:MM:SS UTC) from that verified response supplies
+  `expires_at` and `days_left` (whole days remaining, minimum zero).
+  `expiry` is `expiring` for a future date or `expired` at or past it,
+  independently of request success. Absent, duplicate, malformed or
+  unverified evidence gives `unknown` with null date and days. See
+  `expiry_reason`. Unknown never establishes a non-expiring credential.
+
+See [offline initializer previews](docs/initializers.md) for private repository planning.

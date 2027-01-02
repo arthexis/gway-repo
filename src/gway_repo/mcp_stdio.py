@@ -7,7 +7,11 @@ Transport authorization and release registration belong to GWay Remote.
 import json
 import re
 import sys
+from functools import partial
 from importlib import import_module
+
+from .repo_contract import HELP, SCHEMAS, TARGET
+from .repo_contract import required as required_fields
 
 
 def _lazy_handler(module_name, function_name):
@@ -110,20 +114,10 @@ _TEXT = {"type": "string"}
 TOOLS.extend(
     [
         _github_tool(
-            "github_repo_create",
-            "Create one arthexis repository. Defaults to private with README. Verify unknown outcomes before retry.",
-            {
-                "repository": _REPOSITORY,
-                "visibility": {
-                    "type": "string",
-                    "enum": ["private", "public"],
-                    "default": "private",
-                },
-                "description": {"type": "string", "maxLength": 350},
-                "auto_init": {"type": "boolean", "default": True},
-            },
-            ["repository"],
-            write=True,
+            "github_auth_status",
+            "Check current GitHub account and known expiry without refreshing.",
+            {},
+            [],
         ),
         _github_tool(
             "github_check_annotations",
@@ -138,22 +132,34 @@ TOOLS.extend(
         ),
         _github_tool(
             "github_workflow_runs",
-            "List bounded paginated Actions runs from reviewed repositories.",
+            "List bounded paginated Actions runs from reviewed repositories (limit 1–20; page 1–50).",
             {
                 "repository": _REPOSITORY,
                 "branch": _TEXT,
-                "status": _TEXT,
+                "status": {
+                    **_TEXT,
+                    "enum": [
+                        "queued",
+                        "in_progress",
+                        "completed",
+                        "success",
+                        "failure",
+                        "cancelled",
+                        "timed_out",
+                        "neutral",
+                    ],
+                },
                 "event": _TEXT,
-                "limit": _NUMBER,
-                "page": _NUMBER,
-                "workflow_id": _NUMBER,
+                "limit": {**_NUMBER, "maximum": 20, "default": 10},
+                "page": {**_NUMBER, "maximum": 50, "default": 1},
+                "workflow_id": {**_NUMBER, "maximum": 10**18},
             },
             [],
         ),
         _github_tool(
             "github_workflow_status",
             "Read a run's latest jobs and step metadata.",
-            {"repository": _REPOSITORY, "run_id": _NUMBER},
+            {"repository": _REPOSITORY, "run_id": {**_NUMBER, "maximum": 10**18}},
             ["repository", "run_id"],
         ),
         _github_tool(
@@ -162,9 +168,9 @@ TOOLS.extend(
             "including failures with no steps; no raw logs or annotation text.",
             {
                 "repository": _REPOSITORY,
-                "run_id": _NUMBER,
-                "job_id": _NUMBER,
-                "limit": _NUMBER,
+                "run_id": {**_NUMBER, "maximum": 10**18},
+                "job_id": {**_NUMBER, "maximum": 10**18},
+                "limit": {**_NUMBER, "maximum": 30, "default": 20},
             },
             ["repository", "run_id"],
         ),
@@ -182,14 +188,22 @@ TOOLS.extend(
         ),
         _github_tool(
             "github_workflow_list",
-            "Page through GitHub Actions workflow definitions.",
-            {"repository": _REPOSITORY, "page": _NUMBER, "limit": _NUMBER},
+            "List workflows for one explicitly selected, verified owner repository.",
+            {
+                "repository": TARGET,
+                "page": {**_NUMBER, "maximum": 50, "default": 1},
+                "limit": {**_NUMBER, "maximum": 50, "default": 20},
+            },
             ["repository"],
         ),
         _github_tool(
             "github_workflow_health",
             "Summarize only sampled recent GitHub Actions runs.",
-            {"repository": _REPOSITORY, "branch": _TEXT, "limit": _NUMBER},
+            {
+                "repository": _REPOSITORY,
+                "branch": _TEXT,
+                "limit": {**_NUMBER, "maximum": 20, "default": 10},
+            },
             ["repository"],
         ),
         _github_tool(
@@ -289,8 +303,23 @@ for _name, _fields in _LOCAL_FIELDS.items():
     )
 
 
+_REPO_OPERATIONS = {}
+for _op, _fields in SCHEMAS.items():
+    _name = "github_repo_" + _op
+    TOOLS.append(
+        _github_tool(
+            _name,
+            HELP[_op],
+            _fields,
+            required_fields(_op),
+            write=_op not in ("inspect", "preview"),
+        )
+    )
+    _REPO_OPERATIONS[_name] = partial(_lazy_handler(".repo_operations", "invoke"), _op)
+
 _GITHUB_HANDLERS = {
-    "github_repo_create": _lazy_handler(".mcp_create", "create"),
+    **_REPO_OPERATIONS,
+    "github_auth_status": _lazy_handler(".auth_status", "invoke"),
     "github_check_annotations": _lazy_handler(".mcp_diagnostics", "check_annotations"),
     "github_workflow_runs": _lazy_handler(".mcp_workflows", "runs"),
     "github_workflow_status": _lazy_handler(".mcp_workflows", "status"),
@@ -382,6 +411,70 @@ def _error(request_id, code, message):
     }
 
 
+_WORKFLOW_READS = frozenset(
+    (
+        "github_workflow_runs",
+        "github_workflow_status",
+        "github_workflow_errors",
+        "github_workflow_list",
+        "github_workflow_health",
+    )
+)
+_WORKFLOW_INPUT_ERRORS = frozenset(
+    (
+        "invalid_arguments",
+        "invalid_number",
+        "invalid_filter",
+        "invalid_ref",
+        "repository_not_allowed",
+        "repository_required_for_workflow",
+    )
+)
+_WORKFLOW_UPSTREAM_ERRORS = frozenset(
+    (
+        "github_not_configured",
+        "github_owner_mismatch",
+        "github_read_not_verified",
+        "github_http_401",
+        "github_http_403",
+        "github_http_404",
+        "github_http_429",
+        "github_unavailable",
+        "github_response_too_large",
+        "github_invalid_response",
+        "github_jobs_truncated",
+        "github_redirect_rejected",
+        "github_run_identity_mismatch",
+        "github_invalid_job_identity",
+        "github_job_not_in_run_attempt",
+        "github_check_identity_mismatch",
+        "github_check_head_mismatch",
+        "github_check_not_actions",
+        "github_inconsistent_annotations",
+    )
+)
+
+
+def _workflow_read_error(exc):
+    """Return only stable safe reason codes; never transport exception text."""
+    from .mcp_workflows import WorkflowError
+
+    if isinstance(exc, ValueError):
+        code = str(exc) if str(exc) in _WORKFLOW_INPUT_ERRORS else "invalid_arguments"
+    elif isinstance(exc, WorkflowError):
+        code = (
+            str(exc) if str(exc) in _WORKFLOW_UPSTREAM_ERRORS else "github_unavailable"
+        )
+    else:
+        code = "repository_operation_unavailable"
+    return {
+        "content": [
+            {"type": "text", "text": json.dumps({"error": code}, sort_keys=True)}
+        ],
+        "isError": True,
+    }
+
+
 def respond(request):
     """Handle one JSON-RPC request without leaking upstream failures."""
     if type(request) is not dict or request.get("jsonrpc") != "2.0":
@@ -407,20 +500,39 @@ def respond(request):
         result = {"tools": TOOLS}
     elif method == "tools/call":
         name = params.get("name")
-        arguments = params.get("arguments")
+        arguments = params.get(
+            "arguments", {} if name == "github_auth_status" else None
+        )
         if name not in {tool["name"] for tool in TOOLS}:
             return _error(request_id, -32601, "Unknown tool")
         try:
+            if arguments is None:
+                raise ValueError("invalid_arguments")
             data = _invoke(name, arguments)
             payload = json.dumps(data, sort_keys=True, allow_nan=False)
             if len(payload.encode("utf-8")) > MAX_LINE // 2:
                 raise ValueError("oversized_reply")
-        except ValueError:
-            return _error(request_id, -32602, "Invalid arguments or result")
-        except (RuntimeError, OSError, TypeError, LookupError):
-            return _error(request_id, -32000, "Repository operation unavailable")
+        except ValueError as exc:
+            if name not in _WORKFLOW_READS:
+                return _error(request_id, -32602, "Invalid arguments or result")
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "result": _workflow_read_error(exc),
+            }
+        except (RuntimeError, OSError, TypeError, LookupError) as exc:
+            if name not in _WORKFLOW_READS:
+                return _error(request_id, -32000, "Repository operation unavailable")
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "result": _workflow_read_error(exc),
+            }
         result = {"content": [{"type": "text", "text": payload}]}
-        if name == "github_workflow_dispatch" and data.get("accepted") is not True:
+        if (
+            (name in _REPO_OPERATIONS and "reason_code" in data)
+            or (name == "github_workflow_dispatch" and data.get("accepted") is not True)
+        ):
             result["isError"] = True
     else:
         return _error(request_id, -32601, "Method not found")

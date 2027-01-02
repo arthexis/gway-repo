@@ -15,6 +15,16 @@ authors = [
 dependencies = []
 
 [project.scripts]
+"repo.preview-initializers" = "gway_repo.initializers:preview_initializers"
+"repo.reconcile-create" = "gway_repo.repo_operations:reconcile_create"
+"repo.reconcile-update" = "gway_repo.repo_operations:reconcile_update"
+"repo.receipt-status" = "gway_repo.repo_operations:receipt_status"
+"repo.inspect-repo" = "gway_repo.repo_operations:inspect_repo"
+"repo.preview-repo" = "gway_repo.repo_operations:preview_repo"
+"repo.create-repo" = "gway_repo.repo_operations:create_repo"
+"repo.update-repo" = "gway_repo.repo_operations:update_repo"
+"repo.change-visibility" = "gway_repo.repo_operations:change_visibility"
+"repo.auth-status" = "gway_repo.auth_status:main"
 gway-repo-mcp = "gway_repo.mcp_stdio:main"
 
 [project.optional-dependencies]
@@ -32,3 +42,5 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py311"
 line-length = 88
+# Exact upstream controller source is checked against bootstrap/ANSIBLER.REVISION.
+extend-exclude = ["bootstrap/controller_probe.py"]

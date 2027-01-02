@@ -28,7 +28,7 @@ def run(run_id, status="completed", conclusion="success"):
 class GithubMcpMigrationTests(unittest.TestCase):
     def test_complete_tool_catalog_with_explicit_write_scope(self):
         tools = {t["name"]: t for t in mcp_stdio.TOOLS}
-        self.assertEqual(len(tools), 24)
+        self.assertEqual(len(tools), 29)
         self.assertEqual(
             {
                 name
@@ -39,6 +39,8 @@ class GithubMcpMigrationTests(unittest.TestCase):
                 "github_workflow_dispatch",
                 "github_workflow_cancel",
                 "github_repo_create",
+                "github_repo_update",
+                "github_repo_change_visibility",
             },
         )
         self.assertEqual(
@@ -47,9 +49,8 @@ class GithubMcpMigrationTests(unittest.TestCase):
         )
 
     def test_workflow_listing_pagination(self):
-        with patch.object(
-            mcp_actions,
-            "_request",
+        with patch(
+            "gway_repo.repo_admin.selected_read",
             return_value={
                 "total_count": 45,
                 "workflows": [
@@ -65,7 +66,7 @@ class GithubMcpMigrationTests(unittest.TestCase):
             result = mcp_actions.workflow_list(
                 {"repository": REPO, "page": 2, "limit": 20}
             )
-        request.assert_called_once_with(REPO, "workflows", {"per_page": 20, "page": 2})
+        request.assert_called_once_with(REPO, workflow_page=(2, 20))
         self.assertTrue(result["pagination"]["has_more"])
 
     def test_runs_page_filter_and_legacy_default(self):

@@ -11,11 +11,10 @@ reviewed main revision, input schema and actor conditions before requesting.
 The workflow owns target admission, any revision pins and environment gates.
 Do not bypass a required approval.
 
-For example 450675363 belongs to arthexis/gway-remote, path
-.github/workflows/arthexis-abb-auto.yml. The hosted admission requires
-the arthexis actor and passing revision checks. Only its deploy job targets
-ocpp-abb-1. Omitting preview_only can request an actual deployment.
-Do not test permissions with a deployment workflow.
+CI Base retains its independent, reviewed audit evidence checks before
+submission. Any mismatch or failed preflight remains a protocol error and
+does not submit a workflow. Only the POST response is modeled as a dispatch
+receipt. Never use a production deployment workflow for permission testing.
 
 ## Operator configuration
 

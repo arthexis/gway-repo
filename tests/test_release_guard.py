@@ -252,3 +252,36 @@ def test_writer_history_and_torn_tail(root):
         stream.write(b"{")
     with pytest.raises(ValueError), guard.writer(root, "stage", REV):
         pytest.fail()
+
+
+def test_publication_controller_is_exact_committed_source(tmp_path):
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    bootstrap = checkout / "bootstrap"
+    bootstrap.mkdir()
+    for name in ("controller.sh", "controller_probe.py", "run-playbook.sh"):
+        (bootstrap / name).write_text("fixture " + name)
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    subprocess.run(["git", "-C", str(checkout), "add", "bootstrap"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(checkout),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+        check=True,
+    )
+    sha = subprocess.check_output(
+        ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True
+    ).strip()
+    assert guard._publication_controller(checkout, sha) == bootstrap / "run-playbook.sh"
+    (bootstrap / "controller.sh").write_text("changed fixture")
+    with pytest.raises(ValueError):
+        guard._publication_controller(checkout, sha)

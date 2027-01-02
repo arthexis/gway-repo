@@ -42,3 +42,5 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py311"
 line-length = 88
+# Exact upstream controller source is checked against bootstrap/ANSIBLER.REVISION.
+extend-exclude = ["bootstrap/controller_probe.py"]

@@ -346,17 +346,17 @@ def _before(token, values):
         if len(rows) > 10:
             raise WorkflowError("absence_unverified")
         for row in rows:
-            if type(row) != dict:
+            if type(row) is not dict:
                 raise WorkflowError("absence_unverified")
             verify_owner(row.get("owner"))
             name = row.get("full_name")
             number = row.get("id")
             if (
-                type(name) != str
+                type(name) is not str
                 or not name.startswith("arthexis/")
-                or type(number) != int
+                or type(number) is not int
                 or number <= 0
-                or type(row.get("private")) != bool
+                or type(row.get("private")) is not bool
                 or number in ids
                 or name.lower() in names
             ):

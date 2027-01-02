@@ -213,9 +213,9 @@ class Receipts:
         _, marker, repo_id = rows[0]
         prefix = f"ack1:{fingerprint}:"
         if (
-            type(marker) != str
+            type(marker) is not str
             or not marker.startswith(prefix)
-            or type(repo_id) != int
+            or type(repo_id) is not int
             or repo_id <= 0
         ):
             return None
